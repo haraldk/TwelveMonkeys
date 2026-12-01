@@ -142,12 +142,18 @@ public final class TIFFWriter extends MetadataWriter {
         long dataOffset = stream.getStreamPosition();
         long dataSize = computeDataSize(ordered);
 
-        // Offset to this IFD
-        final long ifdOffset = stream.getStreamPosition() + dataSize + offsetSize;
+        // Offset to this IFD (the IFD and values must begin on a word boundary)
+        final long ifdOffset = alignToWord(stream.getStreamPosition() + offsetSize) + dataSize;
 
         if (!isSubIFD) {
             writeOffset(stream, ifdOffset);
             dataOffset += offsetSize;
+
+            // Pad to word boundary
+            if (dataOffset != alignToWord(dataOffset)) {
+                stream.write(0);
+                dataOffset++;
+            }
 
             // Seek to offset
             stream.seek(ifdOffset);
@@ -224,7 +230,7 @@ public final class TIFFWriter extends MetadataWriter {
             }
 
             if (length > offsetSize) {
-                dataSize += length;
+                dataSize += alignToWord(length);
             }
 
             if (entry.getValue() instanceof Directory) {
@@ -290,7 +296,7 @@ public final class TIFFWriter extends MetadataWriter {
         else {
             writeValueAt(dataOffset, entry.getValue(), type, stream);
 
-            return valueLength;
+            return alignToWord(valueLength);
         }
     }
 
@@ -497,7 +503,17 @@ public final class TIFFWriter extends MetadataWriter {
         long position = stream.getStreamPosition();
         stream.seek(dataOffset);
         writeValueInline(value, type, stream);
+
+        // Pad to word boundary
+        if (stream.getStreamPosition() != alignToWord(stream.getStreamPosition())) {
+            stream.write(0);
+        }
+
         stream.seek(position);
+    }
+
+    private static long alignToWord(final long offset) {
+        return (offset + WORD_LENGTH - 1) & -WORD_LENGTH;
     }
 
     public void writeOffset(final ImageOutputStream output, long offset) throws IOException {

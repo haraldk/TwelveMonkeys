@@ -203,6 +203,11 @@ public final class TIFFImageWriter extends ImageWriterBase {
 
         if (compression == TIFFBaseline.COMPRESSION_NONE) {
             // This implementation, allows semi-streaming-compatible uncompressed TIFFs
+            // Pad to word boundary, so that the IFD written below starts at the computed position
+            if (imageOutput.getStreamPosition() % 2 != 0) {
+                imageOutput.write(0);
+            }
+
             long streamPosition = imageOutput.getStreamPosition();
 
             long ifdSize = tiffWriter.computeIFDSize(entries.values());

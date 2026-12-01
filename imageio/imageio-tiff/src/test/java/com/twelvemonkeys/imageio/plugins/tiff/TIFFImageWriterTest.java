@@ -1422,6 +1422,79 @@ public class TIFFImageWriterTest extends ImageWriterAbstractTest<TIFFImageWriter
         }
     }
 
+    @Test
+    public void testWriteSequenceIFDsOnWordBoundary() throws IOException {
+        // See issue #1092, all IFDs must begin on a word boundary
+        BufferedImage image = new BufferedImage(13, 13, BufferedImage.TYPE_BYTE_GRAY); // 169 bytes of image data
+
+        ImageWriter writer = createWriter();
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+
+        try (ImageOutputStream output = ImageIO.createImageOutputStream(buffer)) {
+            writer.setOutput(output);
+
+            ImageWriteParam params = writer.getDefaultWriteParam();
+            params.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+
+            writer.prepareWriteSequence(null);
+
+            for (String compressionType : new String[] {"None", "None", "LZW", "PackBits", "None"}) {
+                params.setCompressionType(compressionType);
+                writer.writeToSequence(new IIOImage(image, null, null), params);
+            }
+
+            writer.endWriteSequence();
+        }
+        finally {
+            writer.dispose();
+        }
+
+        byte[] data = buffer.toByteArray();
+
+        try (ImageInputStream input = new ByteArrayImageInputStream(data)) {
+            input.setByteOrder(data[0] == 'I' ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN);
+            input.seek(4);
+
+            int ifdCount = 0;
+            long ifdOffset;
+
+            while ((ifdOffset = input.readUnsignedInt()) != 0) {
+                assertEquals(0, ifdOffset % 2, "IFD" + ifdCount + " offset not on word boundary: " + ifdOffset);
+
+                input.seek(ifdOffset);
+                int count = input.readUnsignedShort();
+
+                for (int i = 0; i < count; i++) {
+                    int tag = input.readUnsignedShort();
+                    int type = input.readUnsignedShort();
+                    long valueCount = input.readUnsignedInt();
+                    long valueOffset = input.readUnsignedInt();
+
+                    if (TIFF.TYPE_LENGTHS[type] * valueCount > 4) {
+                        assertEquals(0, valueOffset % 2, "IFD" + ifdCount + " value offset for tag " + tag + " not on word boundary: " + valueOffset);
+                    }
+                }
+
+                ifdCount++;
+            }
+
+            assertEquals(5, ifdCount);
+        }
+
+        try (ImageInputStream input = new ByteArrayImageInputStream(data)) {
+            ImageReader reader = ImageIO.getImageReaders(input).next();
+            reader.setInput(input);
+
+            assertEquals(5, reader.getNumImages(true));
+
+            for (int i = 0; i < 5; i++) {
+                assertImageEquals("image " + i + " differs", image, reader.read(i), 0);
+            }
+
+            reader.dispose();
+        }
+    }
+
     private static class ImageInfo {
         final int width;
         final int height;
