@@ -483,15 +483,10 @@ class JPEGImage10Metadata extends AbstractMetadata {
         return dimension;
     }
 
-    private String getExifOrientation(CompoundDirectory exif) {
-        if (exif != null) {
-            // IFD0 describes the main image, IFD1 (if present) describes the thumbnail.
-            Directory ifd0 = exif;
-
-            if (exif.directoryCount() > 0) {
-                ifd0 = exif.getDirectory(0);
-            }
-
+    private String getExifOrientation(final CompoundDirectory exif) {
+        if (exif != null && exif.directoryCount() > 0) {
+            // IFD0 describes the main image
+            Directory ifd0 = exif.getDirectory(0);
             Entry orientationEntry = ifd0.getEntryById(TIFF.TAG_ORIENTATION);
 
             if (orientationEntry != null) {

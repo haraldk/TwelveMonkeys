@@ -643,15 +643,10 @@ public class JPEGImageReaderTest extends ImageReaderAbstractTest<JPEGImageReader
 
     @Test
     public void testGetExifOrientationFromMetadataIgnoresThumbnailIFDPanasonic() throws IOException {
-        // Exif from a Panasonic DMC-FX3, image data and thumbnail replaced, serial number removed.
         // The pixel data is already in portrait, IFD0 has no Orientation, IFD1 has Orientation 6 (Rotate 90 CW)
         try (InputStream input = getClassLoaderResource("/jpeg/exif-orientation-ifd1-only-panasonic-dmc-fx3.jpg").openStream()) {
             assertEquals("Normal", getStandardImageOrientation(input));
         }
-    }
-
-    private String getStandardImageOrientation(final byte[] jpeg) throws IOException {
-        return getStandardImageOrientation(new ByteArrayInputStream(jpeg));
     }
 
     private String getStandardImageOrientation(final InputStream input) throws IOException {
@@ -674,7 +669,7 @@ public class JPEGImageReaderTest extends ImageReaderAbstractTest<JPEGImageReader
     }
 
     // Creates a minimal JPEG with an Exif segment containing IFD0 and IFD1, orientation < 0 means no Orientation tag
-    private static byte[] createJPEGWithExifOrientation(final int ifd0Orientation, final int ifd1Orientation) throws IOException {
+    private static ByteArrayInputStream createJPEGWithExifOrientation(final int ifd0Orientation, final int ifd1Orientation) throws IOException {
         ByteArrayOutputStream tiff = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(tiff); // Big endian
 
@@ -718,7 +713,7 @@ public class JPEGImageReaderTest extends ImageReaderAbstractTest<JPEGImageReader
         jpegOut.write(imageData, 2, imageData.length - 2);
         jpegOut.flush();
 
-        return jpeg.toByteArray();
+        return new ByteArrayInputStream(jpeg.toByteArray());
     }
 
     private static void writeOrientationEntry(final DataOutputStream out, final int orientation) throws IOException {
