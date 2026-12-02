@@ -633,6 +633,98 @@ public class JPEGImageReaderTest extends ImageReaderAbstractTest<JPEGImageReader
     }
 
     @Test
+    public void testGetExifOrientationFromMetadataIgnoresThumbnailIFD() throws IOException {
+        // Some cameras (ie. Panasonic DMC-FX3/DMC-TZ3) write Orientation only to IFD1, which describes the thumbnail.
+        // The orientation of the main image is defined by IFD0 alone.
+        assertEquals("Normal", getStandardImageOrientation(createJPEGWithExifOrientation(-1, 6)));
+        assertEquals("Rotate90", getStandardImageOrientation(createJPEGWithExifOrientation(8, 6)));
+        assertEquals("Rotate270", getStandardImageOrientation(createJPEGWithExifOrientation(6, -1)));
+    }
+
+    @Test
+    public void testGetExifOrientationFromMetadataIgnoresThumbnailIFDPanasonic() throws IOException {
+        // The pixel data is already in portrait, IFD0 has no Orientation, IFD1 has Orientation 6 (Rotate 90 CW)
+        try (InputStream input = getClassLoaderResource("/jpeg/exif-orientation-ifd1-only-panasonic-dmc-fx3.jpg").openStream()) {
+            assertEquals("Normal", getStandardImageOrientation(input));
+        }
+    }
+
+    private String getStandardImageOrientation(final InputStream input) throws IOException {
+        JPEGImageReader reader = createReader();
+
+        try (ImageInputStream stream = ImageIO.createImageInputStream(input)) {
+            reader.setInput(stream);
+
+            IIOMetadata metadata = reader.getImageMetadata(0);
+            IIOMetadataNode root = (IIOMetadataNode) metadata.getAsTree(IIOMetadataFormatImpl.standardMetadataFormatName);
+
+            NodeList orientationNodes = root.getElementsByTagName("ImageOrientation");
+            assertEquals(1, orientationNodes.getLength());
+
+            return ((IIOMetadataNode) orientationNodes.item(0)).getAttribute("value");
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    // Creates a minimal JPEG with an Exif segment containing IFD0 and IFD1, orientation < 0 means no Orientation tag
+    private static ByteArrayInputStream createJPEGWithExifOrientation(final int ifd0Orientation, final int ifd1Orientation) throws IOException {
+        ByteArrayOutputStream tiff = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(tiff); // Big endian
+
+        out.writeShort('M' << 8 | 'M');
+        out.writeShort(42);
+        out.writeInt(8); // IFD0 offset
+
+        // IFD0: Make + (optional) Orientation
+        int ifd0Count = ifd0Orientation < 0 ? 1 : 2;
+        out.writeShort(ifd0Count);
+        out.writeShort(0x010F); // Make
+        out.writeShort(2);      // ASCII
+        out.writeInt(4);
+        out.write(new byte[] {'P', 'a', 'n', 0});
+        if (ifd0Orientation >= 0) {
+            writeOrientationEntry(out, ifd0Orientation);
+        }
+        out.writeInt(8 + 2 + 12 * ifd0Count + 4); // IFD1 offset
+
+        // IFD1: (optional) Orientation
+        int ifd1Count = ifd1Orientation < 0 ? 0 : 1;
+        out.writeShort(ifd1Count);
+        if (ifd1Orientation >= 0) {
+            writeOrientationEntry(out, ifd1Orientation);
+        }
+        out.writeInt(0); // No more IFDs
+        out.flush();
+
+        ByteArrayOutputStream image = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(16, 8, BufferedImage.TYPE_3BYTE_BGR), "JPEG", image));
+        byte[] imageData = image.toByteArray();
+
+        // Insert APP1/Exif segment right after SOI
+        ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
+        DataOutputStream jpegOut = new DataOutputStream(jpeg);
+        jpegOut.write(imageData, 0, 2);
+        jpegOut.writeShort(0xFFE1); // APP1
+        jpegOut.writeShort(2 + 6 + tiff.size());
+        jpegOut.write("Exif\0\0".getBytes(StandardCharsets.US_ASCII));
+        tiff.writeTo(jpegOut);
+        jpegOut.write(imageData, 2, imageData.length - 2);
+        jpegOut.flush();
+
+        return new ByteArrayInputStream(jpeg.toByteArray());
+    }
+
+    private static void writeOrientationEntry(final DataOutputStream out, final int orientation) throws IOException {
+        out.writeShort(0x0112); // Orientation
+        out.writeShort(3);      // SHORT
+        out.writeInt(1);
+        out.writeShort(orientation);
+        out.writeShort(0);      // Padding
+    }
+
+    @Test
     public void testBrokenReadRasterAfterGetMetadataException() throws IOException {
         // See issue #107, from PDFBox team
         JPEGImageReader reader = createReader();
