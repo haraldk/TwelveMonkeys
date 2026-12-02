@@ -174,6 +174,23 @@ public final class TIFFImageReader extends ImageReaderBase {
      */
     private static final int MAX_EXPANSION_RATIO = 512;
 
+    /**
+     * Maximum plausible decoded-to-input expansion ratio for CCITT bi-level compressions,
+     * which routinely exceed 512:1 on sparse or blank pages.
+     */
+    private static final int MAX_CCITT_EXPANSION_RATIO = 2048;
+
+    static int maxExpansionRatio(final int compression) {
+        switch (compression) {
+            case TIFFBaseline.COMPRESSION_CCITT_MODIFIED_HUFFMAN_RLE:
+            case TIFFExtension.COMPRESSION_CCITT_T4:
+            case TIFFExtension.COMPRESSION_CCITT_T6:
+                return MAX_CCITT_EXPANSION_RATIO;
+            default:
+                return MAX_EXPANSION_RATIO;
+        }
+    }
+
     // NOTE: DO NOT MODIFY OR EXPOSE THIS ARRAY OUTSIDE PACKAGE!
     static final double[] CCIR_601_1_COEFFICIENTS = new double[] {299.0 / 1000.0, 587.0 / 1000.0, 114.0 / 1000.0};
     static final double[] REFERENCE_BLACK_WHITE_YCC_DEFAULT = new double[] {0, 255, 128, 255, 128, 255};
@@ -959,8 +976,10 @@ public final class TIFFImageReader extends ImageReaderBase {
         int width = getWidth(imageIndex);
         int height = getHeight(imageIndex);
 
+        final int compression = getValueAsIntWithDefault(TIFF.TAG_COMPRESSION, TIFFBaseline.COMPRESSION_NONE);
+
         ImageTypeSpecifier rawType = getRawImageType(imageIndex);
-        validateSourceSize(rawType, width, height, imageInput.length(), MAX_EXPANSION_RATIO);
+        validateSourceSize(rawType, width, height, imageInput.length(), maxExpansionRatio(compression));
         BufferedImage destination = getDestination(param, getImageTypes(imageIndex), width, height);
         checkReadParamBandSettings(param, rawType.getNumBands(), destination.getSampleModel().getNumBands());
 
@@ -974,7 +993,6 @@ public final class TIFFImageReader extends ImageReaderBase {
         WritableRaster destRaster = clipToRect(destination.getRaster(), dstRegion, param != null ? param.getDestinationBands() : null);
 
         final int interpretation = getPhotometricInterpretationWithFallback();
-        final int compression = getValueAsIntWithDefault(TIFF.TAG_COMPRESSION, TIFFBaseline.COMPRESSION_NONE);
         final int predictor = getValueAsIntWithDefault(TIFF.TAG_PREDICTOR, 1);
         final int planarConfiguration = getValueAsIntWithDefault(TIFF.TAG_PLANAR_CONFIGURATION, TIFFBaseline.PLANARCONFIG_CHUNKY);
         final int samplesInTile = planarConfiguration == TIFFExtension.PLANARCONFIG_PLANAR ? 1 : rawType.getNumBands();

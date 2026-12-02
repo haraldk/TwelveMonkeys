@@ -36,16 +36,21 @@ import com.twelvemonkeys.imageio.stream.ByteArrayImageInputStream;
 import com.twelvemonkeys.imageio.util.ImageReaderAbstractTest;
 
 import javax.imageio.IIOException;
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
 import javax.imageio.event.IIOReadWarningListener;
 import javax.imageio.metadata.IIOMetadata;
 import javax.imageio.spi.ImageReaderSpi;
 import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.ImageOutputStream;
 import java.awt.*;
 import java.awt.color.*;
 import java.awt.image.*;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -1183,5 +1188,69 @@ public class TIFFImageReaderTest extends ImageReaderAbstractTest<TIFFImageReader
         finally {
             reader.dispose();
         }
+    }
+
+    @Test
+    public void testMaxExpansionRatio() {
+        assertEquals(2048, TIFFImageReader.maxExpansionRatio(TIFFBaseline.COMPRESSION_CCITT_MODIFIED_HUFFMAN_RLE));
+        assertEquals(2048, TIFFImageReader.maxExpansionRatio(TIFFExtension.COMPRESSION_CCITT_T4));
+        assertEquals(2048, TIFFImageReader.maxExpansionRatio(TIFFExtension.COMPRESSION_CCITT_T6));
+        assertEquals(512, TIFFImageReader.maxExpansionRatio(TIFFBaseline.COMPRESSION_NONE));
+        assertEquals(512, TIFFImageReader.maxExpansionRatio(TIFFExtension.COMPRESSION_LZW));
+        assertEquals(512, TIFFImageReader.maxExpansionRatio(TIFFExtension.COMPRESSION_DEFLATE));
+    }
+
+    @Test
+    public void testReadHighExpansionRatioCCITTT6() throws IOException {
+        int width = 1600;
+        int height = 1200;
+        byte[] tiffBytes = createSolidCCITTT6TIFF(width, height);
+        long decodedBytes = ((long) width * height) / 8;
+        assertTrue(decodedBytes > (long) tiffBytes.length * 512, "Expected ratio > 512:1, bytes=" + tiffBytes.length);
+        assertTrue(decodedBytes <= (long) tiffBytes.length * 2048, "Expected ratio <= 2048:1, bytes=" + tiffBytes.length);
+
+        ImageReader reader = createReader();
+        try (ImageInputStream stream = new ByteArrayImageInputStream(tiffBytes)) {
+            reader.setInput(stream);
+            BufferedImage image = reader.read(0);
+            assertEquals(width, image.getWidth());
+            assertEquals(height, image.getHeight());
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
+    public void testReadExcessiveExpansionRatioCCITTT6Rejected() throws IOException {
+        byte[] tiffBytes = createSolidCCITTT6TIFF(8192, 8192);
+        long decodedBytes = (8192L * 8192L) / 8;
+        assertTrue(decodedBytes > (long) tiffBytes.length * 2048, "Expected ratio > 2048:1, bytes=" + tiffBytes.length);
+
+        ImageReader reader = createReader();
+        try (ImageInputStream stream = new ByteArrayImageInputStream(tiffBytes)) {
+            reader.setInput(stream);
+            assertThrows(IIOException.class, () -> reader.read(0));
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    private static byte[] createSolidCCITTT6TIFF(int width, int height) throws IOException {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_BYTE_BINARY);
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        ImageWriter writer = new TIFFImageWriterSpi().createWriterInstance();
+        try (ImageOutputStream out = ImageIO.createImageOutputStream(baos)) {
+            writer.setOutput(out);
+            ImageWriteParam param = writer.getDefaultWriteParam();
+            param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+            param.setCompressionType("CCITT T.6");
+            writer.write(null, new IIOImage(image, null, null), param);
+        }
+        finally {
+            writer.dispose();
+        }
+        return baos.toByteArray();
     }
 }
