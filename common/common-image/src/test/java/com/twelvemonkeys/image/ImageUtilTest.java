@@ -543,11 +543,11 @@ class ImageUtilTest {
         BufferedImage source = new BufferedImage(pixels.length, 1, BufferedImage.TYPE_INT_RGB);
         source.setRGB(0, 0, pixels.length, 1, pixels, 0, pixels.length);
 
-        BufferedImage image = ImageUtil.createIndexed(source, 256, null, ImageUtil.COLOR_SELECTION_QUALITY);
-        assertNotNull(image, "Image was null");
-        assertInstanceOf(IndexColorModel.class, image.getColorModel());
-        assertEquals(pixels.length, image.getWidth());
-        assertEquals(1, image.getHeight());
+        BufferedImage indexed = ImageUtil.createIndexed(source, 256, null, ImageUtil.COLOR_SELECTION_QUALITY);
+        assertNotNull(indexed, "Image was null");
+        assertInstanceOf(IndexColorModel.class, indexed.getColorModel());
+        assertEquals(pixels.length, indexed.getWidth());
+        assertEquals(1, indexed.getHeight());
     }
 
     // Issue #1019
