@@ -533,6 +533,23 @@ class ImageUtilTest {
         assertInstanceOf(IndexColorModel.class, image.getColorModel());
     }
 
+    // Issue #1431
+    @Test
+    void testIndexImageColorSelectionQuality() {
+        int[] pixels = {
+                0xB4E884, 0xDDE96F, 0xB4E884, 0xB4E884, 0x2010F0, 0x4E899E,
+                0x4E81F2, 0x4E899E, 0x4E899E, 0x2010F0, 0x4E899E
+        };
+        BufferedImage source = new BufferedImage(pixels.length, 1, BufferedImage.TYPE_INT_RGB);
+        source.setRGB(0, 0, pixels.length, 1, pixels, 0, pixels.length);
+
+        BufferedImage indexed = ImageUtil.createIndexed(source, 256, null, ImageUtil.COLOR_SELECTION_QUALITY);
+        assertNotNull(indexed, "Image was null");
+        assertInstanceOf(IndexColorModel.class, indexed.getColorModel());
+        assertEquals(pixels.length, indexed.getWidth());
+        assertEquals(1, indexed.getHeight());
+    }
+
     // Issue #1019
     @Test
     void testCreateRotatedQuadrantPreservesNoAlpha() {

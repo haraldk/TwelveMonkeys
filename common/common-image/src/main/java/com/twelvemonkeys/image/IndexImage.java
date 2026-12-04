@@ -465,6 +465,7 @@ class IndexImage {
 
                             // There are values about this one so
                             // split above.
+                            tcount += c;
                             splitLo = i;
                             splitHi = i + 1;
                             break;
