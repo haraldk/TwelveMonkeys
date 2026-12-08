@@ -279,6 +279,109 @@ public class TIFFImageReaderTest extends ImageReaderAbstractTest<TIFFImageReader
         );
     }
 
+    @Test
+    public void testReadWithSourceRegionParamEqualImageMultiTile() throws IOException {
+        // quad-lzw.tif is 512x384 tiled LZW RGB; cramps-tile.tif is 800x607 tiled grayscale
+        assertReadWithSourceRegionParamEqualImage(
+                new Rectangle(120, 120, 40, 35),
+                new TestData(getClassLoaderResource("/tiff/quad-lzw.tif"), new Dimension(512, 384)),
+                0
+        );
+        assertReadWithSourceRegionParamEqualImage(
+                new Rectangle(250, 250, 50, 40),
+                new TestData(getClassLoaderResource("/tiff/cramps-tile.tif"), new Dimension(800, 607)),
+                0
+        );
+    }
+
+    @Test
+    public void testReadTiledFloat32WithSourceRegion() throws IOException {
+        int width = 40;
+        int height = 36;
+        int tileWidth = 16;
+        int tileHeight = 16;
+        byte[] tiffData = createTiledFloat32TIFF(width, height, tileWidth, tileHeight);
+
+        Rectangle[] regions = {
+                new Rectangle(0, 0, 16, 16),     // exact first tile
+                new Rectangle(3, 5, 7, 6),       // inside first tile
+                new Rectangle(16, 16, 2, 2),     // outside first tile (issue #746)
+                new Rectangle(20, 18, 5, 7),     // inside middle tile
+                new Rectangle(10, 12, 25, 22),   // crosses horizontal and vertical tile boundaries
+                new Rectangle(32, 32, 8, 4),     // partial bottom-right edge tile
+        };
+
+        TIFFImageReader reader = createReader();
+        try (ImageInputStream stream = new ByteArrayImageInputStream(tiffData)) {
+            reader.setInput(stream);
+
+            for (Rectangle region : regions) {
+                ImageReadParam param = reader.getDefaultReadParam();
+                param.setSourceRegion(region);
+                param.setSourceBands(new int[] {0});
+                param.setDestinationBands(new int[] {0});
+
+                BufferedImage image = reader.read(0, param);
+                assertEquals(region.width, image.getWidth(), "Width mismatch for " + region);
+                assertEquals(region.height, image.getHeight(), "Height mismatch for " + region);
+
+                Raster raster = image.getRaster();
+                for (int y = 0; y < region.height; y++) {
+                    for (int x = 0; x < region.width; x++) {
+                        float expected = ((region.y + y) * 1000 + (region.x + x)) / 100000f;
+                        assertEquals(expected, raster.getSampleFloat(x, y, 0), 1e-6f,
+                                String.format("Pixel (%d, %d) mismatch for %s", x, y, region));
+                    }
+                }
+            }
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
+    public void testReadTiledFloat32WithSourceRegionAndSubsampling() throws IOException {
+        int width = 40;
+        int height = 36;
+        int tileWidth = 16;
+        int tileHeight = 16;
+        byte[] tiffData = createTiledFloat32TIFF(width, height, tileWidth, tileHeight);
+
+        Rectangle region = new Rectangle(5, 7, 31, 25);
+        int xSub = 3;
+        int ySub = 2;
+
+        TIFFImageReader reader = createReader();
+        try (ImageInputStream stream = new ByteArrayImageInputStream(tiffData)) {
+            reader.setInput(stream);
+
+            ImageReadParam param = reader.getDefaultReadParam();
+            param.setSourceRegion(region);
+            param.setSourceSubsampling(xSub, ySub, 0, 0);
+
+            BufferedImage image = reader.read(0, param);
+            int expectedWidth = (region.width + xSub - 1) / xSub;
+            int expectedHeight = (region.height + ySub - 1) / ySub;
+            assertEquals(expectedWidth, image.getWidth());
+            assertEquals(expectedHeight, image.getHeight());
+
+            Raster raster = image.getRaster();
+            for (int dy = 0; dy < expectedHeight; dy++) {
+                for (int dx = 0; dx < expectedWidth; dx++) {
+                    int srcX = region.x + dx * xSub;
+                    int srcY = region.y + dy * ySub;
+                    float expected = (srcY * 1000 + srcX) / 100000f;
+                    assertEquals(expected, raster.getSampleFloat(dx, dy, 0), 1e-6f,
+                            String.format("Subsampled pixel (%d, %d) from (%d, %d) mismatch", dx, dy, srcX, srcY));
+                }
+            }
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
     // TODO: Should test USHORT & INT datatypes
 
     @Test
@@ -808,6 +911,59 @@ public class TIFFImageReaderTest extends ImageReaderAbstractTest<TIFFImageReader
         buffer.position(200);
         buffer.putInt(128).putInt(132); // StripOffsets
         buffer.putInt(4).putInt(4); // StripByteCounts
+
+        return buffer.array();
+    }
+
+    // Tiled 32-bit float grayscale TIFF with unique deterministic pixel values
+    private static byte[] createTiledFloat32TIFF(int width, int height, int tileWidth, int tileHeight) {
+        int tilesAcross = (width + tileWidth - 1) / tileWidth;
+        int tilesDown = (height + tileHeight - 1) / tileHeight;
+        int tileCount = tilesAcross * tilesDown;
+        int tileByteCount = tileWidth * tileHeight * 4;
+
+        int numEntries = 11;
+        int ifdOffset = 8;
+        int offsetsArrayOffset = ifdOffset + 2 + numEntries * 12 + 4;
+        int byteCountsArrayOffset = offsetsArrayOffset + tileCount * 4;
+        int dataStartOffset = byteCountsArrayOffset + tileCount * 4;
+        int totalSize = dataStartOffset + tileCount * tileByteCount;
+
+        ByteBuffer buffer = ByteBuffer.allocate(totalSize).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.put((byte) 'I').put((byte) 'I').putShort((short) 42).putInt(ifdOffset);
+        buffer.putShort((short) numEntries);
+        putEntry(buffer, TIFF.TAG_IMAGE_WIDTH, TIFF.TYPE_LONG, 1, width);
+        putEntry(buffer, TIFF.TAG_IMAGE_HEIGHT, TIFF.TYPE_LONG, 1, height);
+        putEntry(buffer, TIFF.TAG_BITS_PER_SAMPLE, TIFF.TYPE_SHORT, 1, 32);
+        putEntry(buffer, TIFF.TAG_COMPRESSION, TIFF.TYPE_SHORT, 1, TIFFBaseline.COMPRESSION_NONE);
+        putEntry(buffer, TIFF.TAG_PHOTOMETRIC_INTERPRETATION, TIFF.TYPE_SHORT, 1, TIFFBaseline.PHOTOMETRIC_BLACK_IS_ZERO);
+        putEntry(buffer, TIFF.TAG_SAMPLES_PER_PIXEL, TIFF.TYPE_SHORT, 1, 1);
+        putEntry(buffer, TIFF.TAG_TILE_WIDTH, TIFF.TYPE_LONG, 1, tileWidth);
+        putEntry(buffer, TIFF.TAG_TILE_HEIGTH, TIFF.TYPE_LONG, 1, tileHeight);
+        putEntry(buffer, TIFF.TAG_TILE_OFFSETS, TIFF.TYPE_LONG, tileCount, offsetsArrayOffset);
+        putEntry(buffer, TIFF.TAG_TILE_BYTE_COUNTS, TIFF.TYPE_LONG, tileCount, byteCountsArrayOffset);
+        putEntry(buffer, TIFF.TAG_SAMPLE_FORMAT, TIFF.TYPE_SHORT, 1, TIFFExtension.SAMPLEFORMAT_FP);
+        buffer.putInt(0);
+
+        for (int i = 0; i < tileCount; i++) {
+            buffer.putInt(dataStartOffset + i * tileByteCount);
+        }
+        for (int i = 0; i < tileCount; i++) {
+            buffer.putInt(tileByteCount);
+        }
+
+        for (int ty = 0; ty < tilesDown; ty++) {
+            for (int tx = 0; tx < tilesAcross; tx++) {
+                for (int row = 0; row < tileHeight; row++) {
+                    int imgY = ty * tileHeight + row;
+                    for (int col = 0; col < tileWidth; col++) {
+                        int imgX = tx * tileWidth + col;
+                        float val = (imgX < width && imgY < height) ? (imgY * 1000 + imgX) / 100000f : 0f;
+                        buffer.putFloat(val);
+                    }
+                }
+            }
+        }
 
         return buffer.array();
     }

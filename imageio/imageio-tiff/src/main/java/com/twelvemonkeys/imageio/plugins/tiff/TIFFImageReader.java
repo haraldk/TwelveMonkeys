@@ -1116,85 +1116,100 @@ public final class TIFFImageReader extends ImageReaderBase {
                 boolean needsAdapter = compression != TIFFBaseline.COMPRESSION_NONE || fillOrder != TIFFBaseline.FILL_LEFT_TO_RIGHT
                         || interpretation == TIFFExtension.PHOTOMETRIC_YCBCR || needsBitPadding;
 
-                for (int y = 0; y < tilesDown; y++) {
+                for (int y = 0; y < tilesDown && srcRow < srcRegion.y + srcRegion.height; y++) {
                     int col = 0;
                     int rowsInTile = Math.min(stripTileHeight, height - srcRow);
 
-                    for (int x = 0; x < tilesAcross; x++) {
-                        int colsInTile = Math.min(stripTileWidth, width - col);
+                    if (srcRow + rowsInTile > srcRegion.y) {
+                        for (int x = 0; x < tilesAcross; x++) {
+                            int colsInTile = Math.min(stripTileWidth, width - col);
 
-                        for (int b = 0; b < bands; b++) {
-                            int i = b * tilesDown * tilesAcross + y * tilesAcross + x;
+                            Rectangle tileRect = new Rectangle(col, srcRow, colsInTile, rowsInTile);
+                            Rectangle intersection = tileRect.intersection(srcRegion);
+                            if (!intersection.isEmpty()) {
+                                int xSubOffset = (xSub - (intersection.x - srcRegion.x) % xSub) % xSub;
+                                int ySubOffset = (ySub - (intersection.y - srcRegion.y) % ySub) % ySub;
 
-                            // Clip the stripTile rowRaster to not exceed the srcRegion
-                            clip.width = Math.min(colsInTile, srcRegion.width);
-                            Raster clippedRow = clipRowToRect(rowRaster, clip,
-                                    param != null ? param.getSourceBands() : null,
-                                    param != null ? param.getSourceXSubsampling() : 1);
+                                if (xSubOffset < intersection.width && ySubOffset < intersection.height) {
+                                    int firstSrcX = intersection.x + xSubOffset;
+                                    int tileX = firstSrcX - col;
+                                    int sampledSrcWidth = intersection.width - xSubOffset;
+                                    int destX = (firstSrcX - srcRegion.x) / xSub;
 
-                            imageInput.seek(stripTileOffsets[i]);
+                                    // Clip the stripTile rowRaster to the tile-local region.
+                                    // When subsampling horizontally, readStripTileData packs sampled pixels starting at 0.
+                                    clip.x = xSub == 1 ? tileX : 0;
+                                    clip.y = 0;
+                                    clip.width = sampledSrcWidth;
+                                    clip.height = 1;
+                                    Raster clippedRow = clipRowToRect(rowRaster, clip,
+                                            param != null ? param.getSourceBands() : null,
+                                            xSub);
 
-                            ImageInputStream input;
-                            if (!needsAdapter) {
-                                // No need for transformation, fast-forward
-                                long byteCount = stripTileHeight * (((long) stripTileWidth * bitsPerSample * samplesInTile + 7L) / 8L);
+                                    for (int b = 0; b < bands; b++) {
+                                        int i = b * tilesDown * tilesAcross + y * tilesAcross + x;
 
-                                if (stripTileByteCounts != null && stripTileByteCounts[i] < byteCount) {
-                                    processWarningOccurred("strip/tileByteCount < required ( " + byteCount + "):" + stripTileByteCounts[i]);
+                                        imageInput.seek(stripTileOffsets[i]);
+
+                                        ImageInputStream input;
+                                        if (!needsAdapter) {
+                                            // No need for transformation, fast-forward
+                                            long byteCount = stripTileHeight * (((long) stripTileWidth * bitsPerSample * samplesInTile + 7L) / 8L);
+
+                                            if (stripTileByteCounts != null && stripTileByteCounts[i] < byteCount) {
+                                                processWarningOccurred("strip/tileByteCount < required ( " + byteCount + "):" + stripTileByteCounts[i]);
+                                            }
+
+                                            input = new SubImageInputStream(imageInput, byteCount);
+                                        }
+                                        else {
+                                            InputStream adapter = stripTileByteCounts != null
+                                                                  ? createStreamAdapter(imageInput, stripTileByteCounts[i])
+                                                                  : createStreamAdapter(imageInput);
+
+                                            adapter = createFillOrderStream(fillOrder, adapter);
+
+                                            // For subsampled planar, the compressed data will not be full width
+                                            int compressedStripTileWidth = planarConfiguration == TIFFExtension.PLANARCONFIG_PLANAR && b > 0 && yCbCrSubsampling != null
+                                                                           ? ((stripTileWidth + yCbCrSubsampling[0] - 1) / yCbCrSubsampling[0])
+                                                                           : stripTileWidth;
+                                            adapter = createDecompressorStream(compression, compressedStripTileWidth, stripTileHeight, samplesInTile, adapter);
+                                            adapter = createUnpredictorStream(predictor, compressedStripTileWidth, samplesInTile, bitsPerSample, adapter, imageInput.getByteOrder());
+                                            adapter = createYCbCrUpsamplerStream(interpretation, planarConfiguration, b, rowRaster.getTransferType(), yCbCrSubsampling, yCbCrPos, colsInTile, adapter, imageInput.getByteOrder());
+
+                                            if (needsBitPadding) {
+                                                // We'll pad "odd" bitsPerSample streams to the smallest data type (byte/short/int) larger than the input
+                                                adapter = bitsPerSample < 8
+                                                          ? new BitPaddingStream(adapter, 1, samplesInTile * bitsPerSample, colsInTile, imageInput.getByteOrder())
+                                                          : new BitPaddingStream(adapter, samplesInTile, bitsPerSample, colsInTile, imageInput.getByteOrder());
+                                            }
+
+                                            // According to the spec, short/long/etc should follow order of containing stream
+                                            input = new DirectImageInputStream(adapter);
+                                        }
+
+                                        try (ImageInputStream stream = input) {
+                                            // Temporary set byte order to match the color model for USHORT_4444/555/565/etc...
+                                            if (rawType.getColorModel() instanceof DirectColorModel && rawType.getColorModel().getTransferType() == DataBuffer.TYPE_USHORT) {
+                                                stream.setByteOrder(ByteOrder.BIG_ENDIAN);
+                                            }
+                                            else {
+                                                // ...otherwise keep the order from the parent stream
+                                                stream.setByteOrder(imageInput.getByteOrder());
+                                            }
+
+                                            // Read a full strip/tile
+                                            readStripTileData(clippedRow, srcRegion, xSub, ySub, b, samplesInTile, interpretation, destRaster, tileX, destX, srcRow, sampledSrcWidth, rowsInTile, input, normalize);
+                                        }
+                                    }
                                 }
-
-                                input = new SubImageInputStream(imageInput, byteCount);
                             }
-                            else {
-                                InputStream adapter = stripTileByteCounts != null
-                                                      ? createStreamAdapter(imageInput, stripTileByteCounts[i])
-                                                      : createStreamAdapter(imageInput);
 
-                                adapter = createFillOrderStream(fillOrder, adapter);
+                            col += colsInTile;
 
-                                // For subsampled planar, the compressed data will not be full width
-                                int compressedStripTileWidth = planarConfiguration == TIFFExtension.PLANARCONFIG_PLANAR && b > 0 && yCbCrSubsampling != null
-                                                               ? ((stripTileWidth + yCbCrSubsampling[0] - 1) / yCbCrSubsampling[0])
-                                                               : stripTileWidth;
-                                adapter = createDecompressorStream(compression, compressedStripTileWidth, stripTileHeight, samplesInTile, adapter);
-                                adapter = createUnpredictorStream(predictor, compressedStripTileWidth, samplesInTile, bitsPerSample, adapter, imageInput.getByteOrder());
-                                adapter = createYCbCrUpsamplerStream(interpretation, planarConfiguration, b, rowRaster.getTransferType(), yCbCrSubsampling, yCbCrPos, colsInTile, adapter, imageInput.getByteOrder());
-
-                                if (needsBitPadding) {
-                                    // We'll pad "odd" bitsPerSample streams to the smallest data type (byte/short/int) larger than the input
-                                    adapter = bitsPerSample < 8
-                                              ? new BitPaddingStream(adapter, 1, samplesInTile * bitsPerSample, colsInTile, imageInput.getByteOrder())
-                                              : new BitPaddingStream(adapter, samplesInTile, bitsPerSample, colsInTile, imageInput.getByteOrder());
-                                }
-
-                                // According to the spec, short/long/etc should follow order of containing stream
-                                input = new DirectImageInputStream(adapter);
+                            if (abortRequested()) {
+                                break;
                             }
-
-                            try (ImageInputStream stream = input) {
-                                // Temporary set byte order to match the color model for USHORT_4444/555/565/etc...
-                                if (rawType.getColorModel() instanceof DirectColorModel && rawType.getColorModel().getTransferType() == DataBuffer.TYPE_USHORT) {
-                                    stream.setByteOrder(ByteOrder.BIG_ENDIAN);
-                                }
-                                else {
-                                    // ...otherwise keep the order from the parent stream
-                                    stream.setByteOrder(imageInput.getByteOrder());
-                                }
-
-                                // Read a full strip/tile
-                                readStripTileData(clippedRow, srcRegion, xSub, ySub, b, samplesInTile, interpretation, destRaster, col, srcRow, colsInTile, rowsInTile, input, normalize);
-                            }
-                        }
-
-                        // Need to do color normalization after reading all bands for planar
-                        if (normalize && planarConfiguration == TIFFExtension.PLANARCONFIG_PLANAR) {
-                            normalizeColorPlanar(interpretation, destRaster);
-                        }
-
-                        col += colsInTile;
-
-                        if (abortRequested()) {
-                            break;
                         }
                     }
 
@@ -1205,6 +1220,11 @@ public final class TIFFImageReader extends ImageReaderBase {
                         processReadAborted();
                         break;
                     }
+                }
+
+                // Need to do color normalization after reading all bands for planar
+                if (!abortRequested() && normalize && planarConfiguration == TIFFExtension.PLANARCONFIG_PLANAR) {
+                    normalizeColorPlanar(interpretation, destRaster);
                 }
 
                 break;
@@ -1963,8 +1983,8 @@ public final class TIFFImageReader extends ImageReaderBase {
 
     private void readStripTileData(final Raster tileRowRaster, final Rectangle srcRegion, final int xSub, final int ySub,
                                    final int band, final int numBands, final int interpretation,
-                                   final WritableRaster raster, final int startCol, final int startRow,
-                                   final int colsInTile, final int rowsInTile, final ImageInputStream input, final boolean normalize)
+                                   final WritableRaster raster, final int tileX, final int destX, final int startRow,
+                                   final int sampledSrcWidth, final int rowsInTile, final ImageInputStream input, final boolean normalize)
             throws IOException {
 
         DataBuffer dataBuffer = tileRowRaster.getDataBuffer();
@@ -1993,16 +2013,16 @@ public final class TIFFImageReader extends ImageReaderBase {
 
                     input.readFully(rowDataByte);
 
-                    if (row % ySub == 0 && row >= srcRegion.y) {
+                    if (row >= srcRegion.y && (row - srcRegion.y) % ySub == 0) {
                         if (normalize && !banded) {
                             normalizeColor(interpretation, numBands, rowDataByte);
                         }
 
                         // Subsample horizontal
-                        subsampleRow(rowDataByte, srcRegion.x * numBands, colsInTile,
-                                rowDataByte, srcRegion.x * numBands / xSub, numBands, bitsPerSample, xSub);
+                        subsampleRow(rowDataByte, tileX * numBands, sampledSrcWidth,
+                                rowDataByte, 0, numBands, bitsPerSample, xSub);
 
-                        destChannel.setDataElements(startCol / xSub, (row - srcRegion.y) / ySub, srcChannel);
+                        destChannel.setDataElements(destX, (row - srcRegion.y) / ySub, srcChannel);
                     }
                     // Else skip data
                 }
@@ -2024,16 +2044,16 @@ public final class TIFFImageReader extends ImageReaderBase {
 
                     input.readFully(rowDataShort, 0, rowDataShort.length);
 
-                    if (row >= srcRegion.y) {
+                    if (row >= srcRegion.y && (row - srcRegion.y) % ySub == 0) {
                         if (normalize) {
                             normalizeColor(interpretation, numBands, rowDataShort);
                         }
 
                         // Subsample horizontal
-                        subsampleRow(rowDataShort, srcRegion.x * numBands, colsInTile,
-                                rowDataShort, srcRegion.x * numBands / xSub, numBands, bitsPerSample, xSub);
+                        subsampleRow(rowDataShort, tileX * numBands, sampledSrcWidth,
+                                rowDataShort, 0, numBands, bitsPerSample, xSub);
 
-                        destChannel.setDataElements(startCol / xSub, (row - srcRegion.y) / ySub, srcChannel);
+                        destChannel.setDataElements(destX, (row - srcRegion.y) / ySub, srcChannel);
                         // TODO: Possible speedup ~30%!:
 //                        raster.setDataElements(startCol, row - srcRegion.y, colsInTile, 1, rowDataShort);
                     }
@@ -2054,16 +2074,16 @@ public final class TIFFImageReader extends ImageReaderBase {
 
                     input.readFully(rowDataInt, 0, rowDataInt.length);
 
-                    if (row >= srcRegion.y) {
+                    if (row >= srcRegion.y && (row - srcRegion.y) % ySub == 0) {
                         if (normalize) {
                             normalizeColor(interpretation, numBands, rowDataInt);
                         }
 
                         // Subsample horizontal
-                        subsampleRow(rowDataInt, srcRegion.x * numBands, colsInTile,
-                                rowDataInt, srcRegion.x * numBands / xSub, numBands, bitsPerSample, xSub);
+                        subsampleRow(rowDataInt, tileX * numBands, sampledSrcWidth,
+                                rowDataInt, 0, numBands, bitsPerSample, xSub);
 
-                        destChannel.setDataElements(startCol / xSub, (row - srcRegion.y) / ySub, srcChannel);
+                        destChannel.setDataElements(destX, (row - srcRegion.y) / ySub, srcChannel);
                     }
                     // Else skip data
                 }
@@ -2090,19 +2110,19 @@ public final class TIFFImageReader extends ImageReaderBase {
                         input.readFully(rowDataFloat, 0, rowDataFloat.length);
                     }
 
-                    if (row >= srcRegion.y) {
+                    if (row >= srcRegion.y && (row - srcRegion.y) % ySub == 0) {
                         if (normalize) {
                             normalizeColor(interpretation, numBands, rowDataFloat);
                         }
 
                         // Subsample horizontal
                         if (xSub != 1) {
-                            for (int x = srcRegion.x / xSub * numBands; x < ((srcRegion.x + srcRegion.width) / xSub) * numBands; x += numBands) {
-                                System.arraycopy(rowDataFloat, x * xSub, rowDataFloat, x, numBands);
+                            for (int x = 0; x < tileRowRaster.getWidth(); x++) {
+                                System.arraycopy(rowDataFloat, (tileX + x * xSub) * numBands, rowDataFloat, x * numBands, numBands);
                             }
                         }
 
-                        destChannel.setDataElements(startCol, row - srcRegion.y, srcChannel);
+                        destChannel.setDataElements(destX, (row - srcRegion.y) / ySub, srcChannel);
                     }
                     // Else skip data
                 }
@@ -2121,18 +2141,18 @@ public final class TIFFImageReader extends ImageReaderBase {
 
                     input.readFully(rowDataDouble, 0, rowDataDouble.length);
 
-                    if (row >= srcRegion.y) {
+                    if (row >= srcRegion.y && (row - srcRegion.y) % ySub == 0) {
                         if (normalize) {
                             normalizeColor(interpretation, numBands, rowDataDouble);
                         }
 
                         // Subsample horizontal
                         if (xSub != 1) {
-                            subsampleRow(rowDataDouble, srcRegion.x * numBands, colsInTile,
-                                    rowDataDouble, srcRegion.x * numBands / xSub, numBands, bitsPerSample, xSub);
+                            subsampleRow(rowDataDouble, tileX * numBands, sampledSrcWidth,
+                                    rowDataDouble, 0, numBands, bitsPerSample, xSub);
                         }
 
-                        destChannel.setDataElements(startCol, row - srcRegion.y, srcChannel);
+                        destChannel.setDataElements(destX, (row - srcRegion.y) / ySub, srcChannel);
                     }
                     // Else skip data
                 }
