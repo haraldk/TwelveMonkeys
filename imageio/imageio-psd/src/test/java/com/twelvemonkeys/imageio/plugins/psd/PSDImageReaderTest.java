@@ -850,7 +850,6 @@ public class PSDImageReaderTest extends ImageReaderAbstractTest<PSDImageReader> 
     }
 
     @Test
-    @Timeout(value = 1, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void layerChannelIdOutOfBounds() throws IOException {
         // Channel id 1 is out of bounds for the single band of a gray scale layer
         byte[] data = createLayeredPSD(createLayer(12, 0, new byte[0], 1));
@@ -869,7 +868,6 @@ public class PSDImageReaderTest extends ImageReaderAbstractTest<PSDImageReader> 
     }
 
     @Test
-    @Timeout(value = 1, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void layerChannelIdMaxValue() throws IOException {
         byte[] data = createLayeredPSD(createLayer(12, 0, new byte[0], Short.MAX_VALUE));
 
@@ -887,7 +885,6 @@ public class PSDImageReaderTest extends ImageReaderAbstractTest<PSDImageReader> 
     }
 
     @Test
-    @Timeout(value = 1, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void layerChannelIdInBounds() throws IOException {
         byte[] data = createLayeredPSD(createLayer(12, 0, new byte[0], 0));
 

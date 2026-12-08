@@ -1158,12 +1158,7 @@ public final class PSDImageReader extends ImageReaderBase {
                 imageInput.skipBytes(channelInfo.length - 2);
             } else {
                 // 0 = red, 1 = green, etc -1 = transparency mask
-                int bands = rowRaster.getNumBands();
-                int band = channelInfo.channelId == -1 ? bands - 1 : channelInfo.channelId;
-
-                if (band >= bands) {
-                    throw new IIOException(String.format("Illegal PSD layer channel id: %d (expected < %d)", channelInfo.channelId, bands));
-                }
+                int band = channelInfo.channelId == -1 ? rowRaster.getNumBands() - 1 : channelInfo.channelId;
 
                 // NOTE: For layers, byte counts are written per channel, while for the composite data
                 //       byte counts are written for all channels before the image data.
