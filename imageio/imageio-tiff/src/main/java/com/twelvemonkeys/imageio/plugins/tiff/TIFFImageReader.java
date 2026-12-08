@@ -1116,13 +1116,9 @@ public final class TIFFImageReader extends ImageReaderBase {
                 boolean needsAdapter = compression != TIFFBaseline.COMPRESSION_NONE || fillOrder != TIFFBaseline.FILL_LEFT_TO_RIGHT
                         || interpretation == TIFFExtension.PHOTOMETRIC_YCBCR || needsBitPadding;
 
-                for (int y = 0; y < tilesDown; y++) {
+                for (int y = 0; y < tilesDown && srcRow < srcRegion.y + srcRegion.height; y++) {
                     int col = 0;
                     int rowsInTile = Math.min(stripTileHeight, height - srcRow);
-
-                    if (srcRow >= srcRegion.y + srcRegion.height) {
-                        break;
-                    }
 
                     if (srcRow + rowsInTile > srcRegion.y) {
                         for (int x = 0; x < tilesAcross; x++) {
