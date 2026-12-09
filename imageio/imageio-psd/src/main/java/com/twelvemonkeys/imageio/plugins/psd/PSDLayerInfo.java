@@ -89,8 +89,7 @@ final class PSDLayerInfo {
             channelInfo[i] = new PSDChannelInfo(channelId, length);
         }
 
-        // The color channels are used as band/bank indexes when reading the layer,
-        // and must be in the range [0...colorChannels - 1]
+        // Color channels are used as band/bank indexes when reading layer, must be in range [0...colorChannels - 1]
         for (PSDChannelInfo info : channelInfo) {
             if (info.channelId >= colorChannels) {
                 throw new IIOException(String.format("Illegal PSD layer channel id: %d (expected < %d)", info.channelId, colorChannels));
