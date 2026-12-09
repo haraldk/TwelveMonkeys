@@ -2329,4 +2329,98 @@ public class JPEGImageReaderTest extends ImageReaderAbstractTest<JPEGImageReader
             reader.dispose();
         }
     }
+
+    /**
+     * Writes a minimal lossless (SOF3) JPEG, with a single 8 bit grayscale frame component with id 1.
+     *
+     * @param lines           SOF3 number of lines (Y)
+     * @param samplesPerLine  SOF3 number of samples per line (X)
+     * @param qtSel           SOF3 quantization table destination selector (Tq) of the frame component
+     * @param scanCompSel     SOS scan component selector (Cs)
+     * @param tableSelectors  SOS DC/AC table selectors (Td/Ta) of the scan component
+     * @param includeDHT      whether to write a DC Huffman table before the frame
+     */
+    private static byte[] createLosslessStream(final int lines, final int samplesPerLine, final int qtSel,
+                                               final int scanCompSel, final int tableSelectors, final boolean includeDHT) {
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+
+        data.write(0xFF); data.write(0xD8); // SOI
+
+        if (includeDHT) {
+            // DHT, class 0 (DC), id 0, a single 1 bit code
+            data.write(0xFF); data.write(0xC4);
+            data.write(0x00); data.write(0x14);
+            data.write(0x00); // Tc/Th
+            data.write(0x01); // One code of length 1
+            for (int i = 0; i < 15; i++) {
+                data.write(0x00);
+            }
+            data.write(0x00); // The single value
+        }
+
+        // SOF3 (lossless), 8 bit, single grayscale component with id 1
+        data.write(0xFF); data.write(0xC3);
+        data.write(0x00); data.write(0x0B);
+        data.write(0x08); // precision
+        data.write((lines >> 8) & 0xFF); data.write(lines & 0xFF);
+        data.write((samplesPerLine >> 8) & 0xFF); data.write(samplesPerLine & 0xFF);
+        data.write(0x01); // components in frame
+        data.write(0x01); data.write(0x11); data.write(qtSel); // id=1, sampling 1x1
+
+        // SOS, single component
+        data.write(0xFF); data.write(0xDA);
+        data.write(0x00); data.write(0x08);
+        data.write(0x01); // components in scan
+        data.write(scanCompSel); data.write(tableSelectors);
+        data.write(0x01); data.write(0x00); data.write(0x00); // Ss, Se, Ah/Al
+
+        data.write(0xFF); data.write(0xD9); // EOI
+
+        return data.toByteArray();
+    }
+
+    private void assertLosslessReadThrowsIIOException(final byte[] data) throws IOException {
+        JPEGImageReader reader = createReader();
+        try (ImageInputStream stream = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
+            reader.setInput(stream);
+
+            assertThrows(IIOException.class, () -> reader.read(0));
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
+    public void testMalformedLosslessQuantizationTableSelector() throws IOException {
+        // SOF3 frame component with Tq = 4, outside the 4 quantization tables
+        // (was: ArrayIndexOutOfBoundsException from QuantizationTable.qTable)
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 1, 4, 1, 0x00, false));
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 1, 255, 1, 0x00, false));
+    }
+
+    @Test
+    public void testMalformedLosslessHuffmanTableSelectors() throws IOException {
+        // SOS scan component with Td = 4 and Ta = 4, outside the 4 Huffman tables
+        // (was: ArrayIndexOutOfBoundsException from JPEGLosslessDecoder.decode and HuffmanTable.isPresent)
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 1, 0, 1, 0x40, false));
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 1, 0, 1, 0x04, false));
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 1, 0, 1, 0x40, true));
+    }
+
+    @Test
+    public void testMalformedLosslessScanComponentSelector() throws IOException {
+        // SOS scan component selecting a component id not present in the frame
+        // (was: IllegalArgumentException from JPEGLosslessDecoder.getComponentSpec)
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 1, 0, 9, 0x00, false));
+    }
+
+    @Test
+    public void testMalformedLosslessDimensions() throws IOException {
+        // SOF3 dimensions whose product overflows the per-component int buffer, or is empty
+        // (was: NegativeArraySizeException from JPEGLosslessDecoder.decode, IllegalArgumentException from Raster)
+        assertLosslessReadThrowsIIOException(createLosslessStream(0xFFFF, 0xFFFF, 0, 1, 0x00, false));
+        assertLosslessReadThrowsIIOException(createLosslessStream(0, 1, 0, 1, 0x00, false));
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 0, 0, 1, 0x00, false));
+    }
 }
