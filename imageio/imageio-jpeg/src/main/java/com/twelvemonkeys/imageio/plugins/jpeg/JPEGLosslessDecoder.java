@@ -186,6 +186,11 @@ final class JPEGLosslessDecoder {
 
             for (int i = 0; i < numComp; i++) {
                 Frame.Component component = getComponentSpec(components, scanComps[i].scanCompSel);
+
+                if (component == null) {
+                    throw new IIOException("No such component id: " + scanComps[i].scanCompSel);
+                }
+
                 qTab[i] = quantTable.qTable(validateTableId(component.qtSel, "Quantization"));
                 nBlock[i] = component.vSub * component.hSub;
 
@@ -329,14 +334,14 @@ final class JPEGLosslessDecoder {
         }
     }
 
-    private Frame.Component getComponentSpec(Frame.Component[] components, int sel) throws IIOException {
+    private Frame.Component getComponentSpec(Frame.Component[] components, int sel) {
         for (Frame.Component component : components) {
             if (component.id == sel) {
                 return component;
             }
         }
 
-        throw new IIOException("No such component id: " + sel);
+        return null;
     }
 
     private static int validateTableId(final int tableId, final String tableName) throws IIOException {
