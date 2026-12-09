@@ -76,11 +76,24 @@ final class PSDLayerInfo {
         }
 
         channelInfo = new PSDChannelInfo[channels];
+        int colorChannels = 0;
         for (int i = 0; i < channels; i++) {
             short channelId = pInput.readShort();
             long length = largeFormat ? validatePositiveLength(pInput.readLong()) : pInput.readUnsignedInt();
 
+            // -1: transparency mask, -2: user supplied layer mask, -3: real user supplied layer mask, positive values are color channels
+            if (channelId >= -1) {
+                colorChannels++;
+            }
+
             channelInfo[i] = new PSDChannelInfo(channelId, length);
+        }
+
+        // Color channels are used as band/bank indexes when reading layer, must be in range [0...colorChannels - 1]
+        for (PSDChannelInfo info : channelInfo) {
+            if (info.channelId >= colorChannels) {
+                throw new IIOException(String.format("Illegal PSD layer channel id: %d (expected < %d)", info.channelId, colorChannels));
+            }
         }
 
         blendMode = new PSDLayerBlendMode(pInput);
