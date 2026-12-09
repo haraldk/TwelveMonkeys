@@ -81,8 +81,7 @@ final class PSDLayerInfo {
             short channelId = pInput.readShort();
             long length = largeFormat ? validatePositiveLength(pInput.readLong()) : pInput.readUnsignedInt();
 
-            // -1 is the transparency mask, -2 is a user supplied layer mask,
-            // -3 a real user supplied layer mask, the rest are color channels
+            // -1: transparency mask, -2: user supplied layer mask, -3: real user supplied layer mask, positive values are color channels
             if (channelId >= -1) {
                 colorChannels++;
             }
