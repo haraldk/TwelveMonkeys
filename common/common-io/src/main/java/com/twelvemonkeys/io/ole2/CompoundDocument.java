@@ -36,7 +36,11 @@ import com.twelvemonkeys.lang.StringUtil;
 import javax.imageio.stream.ImageInputStream;
 import java.io.*;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -69,6 +73,15 @@ public final class CompoundDocument implements AutoCloseable {
     private static final int END_OF_CHAIN_SID = -2;
     private static final int SAT_SECTOR_SID = -3; // Sector used by SAT
     private static final int MSAT_SECTOR_SID = -4; // Sector used my Master SAT
+
+    /** Smallest sector size shift that leaves room for a directory entry ({@code 1 << 7 == Entry.LENGTH}) */
+    private static final int MIN_SECTOR_SIZE_SHIFT = 7;
+    /** Largest sector size shift accepted, the spec uses 9 (512 bytes) or 12 (4096 bytes) */
+    private static final int MAX_SECTOR_SIZE_SHIFT = 20;
+    /** Number of master SAT entries in the 436 byte master SAT area of the header */
+    private static final int HEADER_MSAT_ENTRIES = 109;
+    /** Number of master SAT entries in an extension sector, the last int is the next sector in the chain */
+    private static final int MSAT_ENTRIES_PER_SECTOR = 127;
 
     public static final int HEADER_SIZE = 512;
 
@@ -278,9 +291,21 @@ public final class CompoundDocument implements AutoCloseable {
             throw new CorruptDocumentException(String.format("Unknown byte order marker: 0x%04x, expected 0xfffe or 0xffff", byteOrder));
         }
 
-        sectorSize = 1 << input.readUnsignedShort();
+        int sectorSizeShift = input.readUnsignedShort();
+        int shortSectorSizeShift = input.readUnsignedShort();
+
+        // Both sizes are used as divisors in the sector and directory index arithmetic,
+        // and a shift of 31 or more would wrap to a negative or zero size
+        if (sectorSizeShift < MIN_SECTOR_SIZE_SHIFT || sectorSizeShift > MAX_SECTOR_SIZE_SHIFT) {
+            throw new CorruptDocumentException("Invalid sector size shift: " + sectorSizeShift);
+        }
+        if (shortSectorSizeShift > sectorSizeShift) {
+            throw new CorruptDocumentException(String.format("Short sector size shift larger than sector size shift: %d > %d", shortSectorSizeShift, sectorSizeShift));
+        }
+
+        sectorSize = 1 << sectorSizeShift;
 //        System.out.println("sectorSize: " + sectorSize + " bytes");
-        shortSectorSize = 1 << input.readUnsignedShort();
+        shortSectorSize = 1 << shortSectorSizeShift;
 //        System.out.println("shortSectorSize: " + shortSectorSize + " bytes");
 
         // Reserved
@@ -311,17 +336,26 @@ public final class CompoundDocument implements AutoCloseable {
         int masterSATSize = input.readInt();
 //        System.out.println("masterSATSize: " + masterSATSize);
 
+        if (SATSize < 0) {
+            throw new CorruptDocumentException("Negative SAT size: " + SATSize);
+        }
+
         // Read masterSAT: 436 bytes, containing up to 109 SIDs
         //System.out.println("MSAT:");
-        masterSAT = new int[SATSize];
-        final int headerSIds = Math.min(SATSize, 109);
+        // Collect the SIDs before allocating, so a bogus SAT size fails with EOF instead of a huge array
+        final int headerSIds = Math.min(SATSize, HEADER_MSAT_ENTRIES);
+        List<Integer> masterSATSIds = new ArrayList<>(headerSIds);
         for (int i = 0; i < headerSIds; i++) {
-            masterSAT[i] = input.readInt();
-            //System.out.println("\tSID(" + i + "): " + masterSAT[i]);
+            masterSATSIds.add(input.readInt());
+            //System.out.println("\tSID(" + i + "): " + masterSATSIds.get(i));
         }
 
         if (masterSATSId == END_OF_CHAIN_SID) {
-            // End of chain
+            // End of chain, the entire master SAT must fit in the header
+            if (SATSize > HEADER_MSAT_ENTRIES) {
+                throw new CorruptDocumentException("SAT size larger than the master SAT in the header: " + SATSize);
+            }
+
             int freeSIdLength = 436 - (SATSize * 4);
             if (skipBytesFully(freeSIdLength) != freeSIdLength) {
                 throw new CorruptDocumentException();
@@ -329,28 +363,42 @@ public final class CompoundDocument implements AutoCloseable {
         }
         else {
             // Parse the SIDs in the extended MasterSAT sectors...
-            seekToSId(masterSATSId, FREE_SID);
+            Set<Integer> visited = new HashSet<>();
+            int sector = masterSATSId;
 
-            int index = headerSIds;
             for (int i = 0; i < masterSATSize; i++) {
-                for (int j = 0; j < 127; j++) {
+                // A valid chain visits each sector at most once
+                if (!visited.add(sector)) {
+                    throw new CorruptDocumentException("Cyclic master SAT chain at sector: " + sector);
+                }
+
+                seekToSId(sector, FREE_SID);
+
+                for (int j = 0; j < MSAT_ENTRIES_PER_SECTOR; j++) {
                     int sid = input.readInt();
                     switch (sid) {
                         case FREE_SID:// Free
                             break;
                         default:
-                            masterSAT[index++] = sid;
+                            if (masterSATSIds.size() >= SATSize) {
+                                throw new CorruptDocumentException("More master SAT entries than the SAT size: " + SATSize);
+                            }
+
+                            masterSATSIds.add(sid);
                             break;
                     }
                 }
 
-                int next = input.readInt();
-                if (next == END_OF_CHAIN_SID) {// End of chain
+                sector = input.readInt();
+                if (sector == END_OF_CHAIN_SID) {// End of chain
                     break;
                 }
-
-                seekToSId(next, FREE_SID);
             }
+        }
+
+        masterSAT = new int[masterSATSIds.size()];
+        for (int i = 0; i < masterSAT.length; i++) {
+            masterSAT[i] = masterSATSIds.get(i);
         }
     }
 
@@ -444,6 +492,11 @@ public final class CompoundDocument implements AutoCloseable {
      * @throws IOException if an I/O exception occurs
      */
     private void seekToSId(final int pSId, final long pStreamSize) throws IOException {
+        if (pSId < 0) {
+            // Includes the FREE/END_OF_CHAIN/SAT/MSAT markers, none of which is a readable sector
+            throw new CorruptDocumentException("Invalid sector id: " + pSId);
+        }
+
         long pos;
 
         if (isShortStream(pStreamSize)) {
