@@ -106,7 +106,11 @@ public final class Entry implements Comparable<Entry> {
         pInput.readFully(bytes);
 
         // NOTE: Length is in bytes, including the null-terminator...
-        int nameLength = pInput.readShort();
+        int nameLength = pInput.readUnsignedShort();
+        if (nameLength < 2 || nameLength > bytes.length) {
+            throw new CorruptDocumentException("Invalid entry name length: " + nameLength);
+        }
+
         name = new String(bytes, 0, nameLength - 2, Charset.forName("UTF-16LE"));
 //        System.out.println("name: " + name);
 
