@@ -427,7 +427,7 @@ public final class TIFFImageMetadata extends AbstractMetadata {
 
         Entry colorMapTag = ifd.getEntryById(TIFF.TAG_COLOR_MAP);
 
-        if (colorMapTag != null) {
+        if (colorMapTag != null && colorMapTag.getValue() instanceof int[]) {
             int[] colorMapValues = (int[]) colorMapTag.getValue();
 
             IIOMetadataNode palette = new IIOMetadataNode("Palette");
@@ -687,6 +687,11 @@ public final class TIFFImageMetadata extends AbstractMetadata {
         throw new IllegalArgumentException("Unsupported type: " + entry);
     }
 
+    private static double getResolutionValue(final Entry entry) {
+        // Default resolution is 72 DPI, also used for values we can't interpret
+        return entry != null && entry.getValue() instanceof Number ? ((Number) entry.getValue()).doubleValue() : 72.0;
+    }
+
     // TODO: Candidate superclass method!
     private String createListValue(final int itemCount, final String... values) {
         StringBuilder buffer = new StringBuilder();
@@ -709,8 +714,8 @@ public final class TIFFImageMetadata extends AbstractMetadata {
         // PixelAspectRatio
         Entry xResTag = ifd.getEntryById(TIFF.TAG_X_RESOLUTION);
         Entry yResTag = ifd.getEntryById(TIFF.TAG_Y_RESOLUTION);
-        double xSizeValue = 1 / (xResTag == null ? 72.0 : ((Number) xResTag.getValue()).doubleValue());
-        double ySizeValue = 1 / (xResTag == null ? 72.0 : ((Number) yResTag.getValue()).doubleValue());
+        double xSizeValue = 1 / getResolutionValue(xResTag);
+        double ySizeValue = 1 / getResolutionValue(yResTag);
 
         IIOMetadataNode pixelAspectRatio = new IIOMetadataNode("PixelAspectRatio");
         dimension.appendChild(pixelAspectRatio);
@@ -778,7 +783,8 @@ public final class TIFFImageMetadata extends AbstractMetadata {
             Entry xPosTag = ifd.getEntryById(TIFF.TAG_X_POSITION);
             Entry yPosTag = ifd.getEntryById(TIFF.TAG_Y_POSITION);
 
-            if (xPosTag != null && yPosTag != null) {
+            if (xPosTag != null && xPosTag.getValue() instanceof Number
+                    && yPosTag != null && yPosTag.getValue() instanceof Number) {
                 double xPosValue = ((Number) xPosTag.getValue()).doubleValue();
                 double yPosValue = ((Number) yPosTag.getValue()).doubleValue();
 

@@ -705,6 +705,43 @@ public class TIFFImageMetadataTest {
     }
 
     @Test
+    public void testStandardChromaUnexpectedColorMapType() {
+        Set<Entry> entries = new HashSet<>();
+        entries.add(new TIFFEntry(TIFF.TAG_PHOTOMETRIC_INTERPRETATION, TIFFBaseline.PHOTOMETRIC_PALETTE));
+        entries.add(new TIFFEntry(TIFF.TAG_COLOR_MAP, TIFF.TYPE_ASCII, "abc"));
+
+        IIOMetadataNode chromaNode = new TIFFImageMetadata(entries).getStandardChromaNode();
+        assertNotNull(chromaNode);
+        assertEquals(0, chromaNode.getElementsByTagName("Palette").getLength());
+    }
+
+    @Test
+    public void testStandardDimensionUnexpectedResolutionAndPositionType() {
+        Set<Entry> entries = new HashSet<>();
+        entries.add(new TIFFEntry(TIFF.TAG_X_RESOLUTION, TIFF.TYPE_ASCII, "abc"));
+        entries.add(new TIFFEntry(TIFF.TAG_Y_RESOLUTION, TIFF.TYPE_ASCII, "abc"));
+        entries.add(new TIFFEntry(TIFF.TAG_X_POSITION, TIFF.TYPE_ASCII, "abc"));
+        entries.add(new TIFFEntry(TIFF.TAG_Y_POSITION, TIFF.TYPE_ASCII, "abc"));
+
+        IIOMetadataNode dimensionNode = new TIFFImageMetadata(entries).getStandardDimensionNode();
+        assertNotNull(dimensionNode);
+
+        IIOMetadataNode pixelAspectRatio = (IIOMetadataNode) dimensionNode.getElementsByTagName("PixelAspectRatio").item(0);
+        assertEquals("1.0", pixelAspectRatio.getAttribute("value"));
+        assertEquals(0, dimensionNode.getElementsByTagName("HorizontalPosition").getLength());
+    }
+
+    @Test
+    public void testStandardDimensionResolutionOnOneAxisOnly() {
+        Set<Entry> entries = new HashSet<>();
+        entries.add(new TIFFEntry(TIFF.TAG_X_RESOLUTION, new Rational(300)));
+
+        IIOMetadataNode dimensionNode = new TIFFImageMetadata(entries).getStandardDimensionNode();
+        assertNotNull(dimensionNode);
+        assertEquals(1, dimensionNode.getElementsByTagName("HorizontalPixelSize").getLength());
+    }
+
+    @Test
     public void testStandardDataBitsPerSampleFallbackDefault() {
         Set<Entry> entries = new HashSet<>();
         entries.add(new TIFFEntry(TIFF.TAG_PHOTOMETRIC_INTERPRETATION, TIFFBaseline.PHOTOMETRIC_BLACK_IS_ZERO));

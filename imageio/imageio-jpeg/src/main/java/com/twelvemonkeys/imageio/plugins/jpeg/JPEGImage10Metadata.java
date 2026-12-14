@@ -489,7 +489,7 @@ class JPEGImage10Metadata extends AbstractMetadata {
             Directory ifd0 = exif.getDirectory(0);
             Entry orientationEntry = ifd0.getEntryById(TIFF.TAG_ORIENTATION);
 
-            if (orientationEntry != null) {
+            if (orientationEntry != null && orientationEntry.getValue() instanceof Number) {
                 switch (((Number) orientationEntry.getValue()).intValue()) {
                     case 2:
                         return "FlipH";

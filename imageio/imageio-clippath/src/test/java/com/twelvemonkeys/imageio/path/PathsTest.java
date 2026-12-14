@@ -46,6 +46,8 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assumptions.*;
@@ -71,6 +73,18 @@ public class PathsTest {
     @Test
     public void testReadPathUnknown() throws IOException {
         assertNull(Paths.readPath(new ByteArrayImageInputStream(new byte[42])));
+    }
+
+    @Test
+    public void testReadPathTIFFUnexpectedPhotoshopTagType() throws IOException {
+        // Minimal TIFF where the Photoshop tag (34377) is ASCII rather than BYTE/UNDEFINED
+        ByteBuffer buffer = ByteBuffer.allocate(42).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.put((byte) 'I').put((byte) 'I').putShort((short) 42).putInt(8);
+        buffer.putShort((short) 1);
+        buffer.putShort((short) 34377).putShort((short) 2).putInt(4).putInt(0x00636261); // "abc"
+        buffer.putInt(0);
+
+        assertNull(Paths.readPath(new ByteArrayImageInputStream(buffer.array())));
     }
 
     @Test

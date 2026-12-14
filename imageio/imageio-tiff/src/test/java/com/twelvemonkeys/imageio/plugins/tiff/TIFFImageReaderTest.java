@@ -750,6 +750,117 @@ public class TIFFImageReaderTest extends ImageReaderAbstractTest<TIFFImageReader
         }
     }
 
+    @Test
+    public void testReadUnexpectedTagValueType() throws IOException {
+        TIFFImageReader reader = createReader();
+
+        int[] tags = {
+                TIFF.TAG_IMAGE_WIDTH, TIFF.TAG_IMAGE_HEIGHT, TIFF.TAG_BITS_PER_SAMPLE, TIFF.TAG_COMPRESSION,
+                TIFF.TAG_PHOTOMETRIC_INTERPRETATION, TIFF.TAG_STRIP_OFFSETS, TIFF.TAG_SAMPLES_PER_PIXEL,
+                TIFF.TAG_ROWS_PER_STRIP, TIFF.TAG_STRIP_BYTE_COUNTS
+        };
+
+        for (int tag : tags) {
+            try (ImageInputStream stream = new ByteArrayImageInputStream(asAsciiEntry(createSingleStripTIFF(2), tag))) {
+                reader.setInput(stream);
+
+                assertThrows(IIOException.class, () -> reader.read(0), "Tag " + tag);
+            }
+        }
+    }
+
+    @Test
+    public void testReadTagValueBeyondEOF() throws IOException {
+        // The metadata reader stores an EOFException as the value of entries it could not read
+        TIFFImageReader reader = createReader();
+
+        byte[] tiff = createSingleStripTIFF(2);
+        ByteBuffer buffer = ByteBuffer.wrap(tiff).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putShort(12, TIFF.TYPE_LONG).putInt(14, 2).putInt(18, 0x7fff); // ImageWidth, value out of bounds
+
+        try (ImageInputStream stream = new ByteArrayImageInputStream(tiff)) {
+            reader.setInput(stream);
+
+            assertThrows(IIOException.class, () -> reader.read(0));
+        }
+    }
+
+    @Test
+    public void testReadUnexpectedColorMapType() throws IOException {
+        TIFFImageReader reader = createReader();
+
+        try (ImageInputStream stream = new ByteArrayImageInputStream(createSingleStripTIFFWithAsciiTag(TIFFBaseline.PHOTOMETRIC_PALETTE, TIFFBaseline.COMPRESSION_NONE, TIFF.TAG_COLOR_MAP))) {
+            reader.setInput(stream);
+
+            assertThrows(IIOException.class, () -> reader.read(0));
+        }
+    }
+
+    @Test
+    public void testReadUnexpectedJPEGTablesType() throws IOException {
+        TIFFImageReader reader = createReader();
+
+        try (ImageInputStream stream = new ByteArrayImageInputStream(createSingleStripTIFFWithAsciiTag(TIFFBaseline.PHOTOMETRIC_BLACK_IS_ZERO, TIFFExtension.COMPRESSION_JPEG, TIFF.TAG_JPEG_TABLES))) {
+            reader.setInput(stream);
+
+            assertThrows(IIOException.class, () -> reader.read(0));
+        }
+    }
+
+    @Test
+    public void testReadUnexpectedICCProfileType() throws IOException {
+        TIFFImageReader reader = createReader();
+
+        try (ImageInputStream stream = new ByteArrayImageInputStream(createSingleStripTIFFWithAsciiTag(TIFFBaseline.PHOTOMETRIC_BLACK_IS_ZERO, TIFFBaseline.COMPRESSION_NONE, TIFF.TAG_ICC_PROFILE))) {
+            reader.setInput(stream);
+
+            IIOReadWarningListener warningListener = mock(IIOReadWarningListener.class);
+            reader.addIIOReadWarningListener(warningListener);
+
+            BufferedImage image = reader.read(0);
+
+            assertEquals(new Dimension(4, 2), new Dimension(image.getWidth(), image.getHeight()));
+            verify(warningListener, atLeastOnce()).warningOccurred(eq(reader), contains("ICC profile"));
+        }
+    }
+
+    // 4x2 8 bit, single strip, with an extra ASCII typed tag appended to the IFD
+    private static byte[] createSingleStripTIFFWithAsciiTag(int photometric, int compression, int tag) {
+        ByteBuffer buffer = ByteBuffer.allocate(256).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.put((byte) 'I').put((byte) 'I').putShort((short) 42).putInt(8);
+        buffer.putShort((short) 10);
+        putEntry(buffer, TIFF.TAG_IMAGE_WIDTH, TIFF.TYPE_SHORT, 1, 4);
+        putEntry(buffer, TIFF.TAG_IMAGE_HEIGHT, TIFF.TYPE_SHORT, 1, 2);
+        putEntry(buffer, TIFF.TAG_BITS_PER_SAMPLE, TIFF.TYPE_SHORT, 1, 8);
+        putEntry(buffer, TIFF.TAG_COMPRESSION, TIFF.TYPE_SHORT, 1, compression);
+        putEntry(buffer, TIFF.TAG_PHOTOMETRIC_INTERPRETATION, TIFF.TYPE_SHORT, 1, photometric);
+        putEntry(buffer, TIFF.TAG_STRIP_OFFSETS, TIFF.TYPE_LONG, 1, 128);
+        putEntry(buffer, TIFF.TAG_SAMPLES_PER_PIXEL, TIFF.TYPE_SHORT, 1, 1);
+        putEntry(buffer, TIFF.TAG_ROWS_PER_STRIP, TIFF.TYPE_SHORT, 1, 2);
+        putEntry(buffer, TIFF.TAG_STRIP_BYTE_COUNTS, TIFF.TYPE_LONG, 1, 8);
+        putEntry(buffer, tag, TIFF.TYPE_ASCII, 4, 0x00636261); // "abc"
+        buffer.putInt(0);
+
+        return buffer.array();
+    }
+
+    // Rewrites the entry for the given tag as ASCII, leaving the rest of the IFD intact
+    private static byte[] asAsciiEntry(byte[] tiff, int tag) {
+        ByteBuffer buffer = ByteBuffer.wrap(tiff).order(ByteOrder.LITTLE_ENDIAN);
+
+        for (int i = 0, entryCount = buffer.getShort(8) & 0xffff; i < entryCount; i++) {
+            int offset = 10 + i * 12;
+
+            if ((buffer.getShort(offset) & 0xffff) == tag) {
+                buffer.putShort(offset + 2, TIFF.TYPE_ASCII).putInt(offset + 4, 4).putInt(offset + 8, 0x00636261); // "abc"
+
+                return tiff;
+            }
+        }
+
+        throw new IllegalArgumentException("No such tag: " + tag);
+    }
+
     // 4x2 8 bit gray, single strip
     private static byte[] createSingleStripTIFF(int rowsPerStrip) {
         ByteBuffer buffer = ByteBuffer.allocate(256).order(ByteOrder.LITTLE_ENDIAN);

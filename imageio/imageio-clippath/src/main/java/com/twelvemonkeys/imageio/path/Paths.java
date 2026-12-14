@@ -151,7 +151,7 @@ public final class Paths {
             Directory directory = IFDs.getDirectory(0);
             Entry photoshop = directory.getEntryById(TIFF.TAG_PHOTOSHOP);
 
-            if (photoshop != null) {
+            if (photoshop != null && photoshop.getValue() instanceof byte[]) {
                 return readPathFromPhotoshopResources(new ByteArrayImageInputStream((byte[]) photoshop.getValue()));
             }
         }
