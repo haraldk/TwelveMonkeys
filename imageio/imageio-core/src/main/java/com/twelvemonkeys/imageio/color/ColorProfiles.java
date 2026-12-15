@@ -258,8 +258,24 @@ public final class ColorProfiles {
             dataInput.readFully(header);
 
             int size = validateHeaderAndGetSize(header);
-            byte[] data = Arrays.copyOf(header, size);
-            dataInput.readFully(data, header.length, size - header.length);
+
+            // Size is unverified, grow the buffer as data arrives instead of allocating it up front
+            byte[] data = header;
+            int offset = ICC_PROFILE_HEADER_SIZE;
+
+            while (offset < size) {
+                if (offset == data.length) {
+                    data = Arrays.copyOf(data, (int) Math.min(size, 2L * data.length));
+                }
+
+                int count = dataInput.read(data, offset, data.length - offset);
+
+                if (count < 0) {
+                    throw new EOFException();
+                }
+
+                offset += count;
+            }
 
             return createProfile(data);
         }
@@ -324,7 +340,7 @@ public final class ColorProfiles {
     }
 
     private static byte[] limit(byte[] input, int size) {
-        return input.length == size ? input : Arrays.copyOf(input, size);
+        return input.length <= size ? input : Arrays.copyOf(input, size);
     }
 
     private static int validateAndGetSize(byte[] input) {
@@ -348,6 +364,10 @@ public final class ColorProfiles {
 
         if (intBigEndian(input, ICC_Profile.icHdrMagic) != ICC_PROFILE_MAGIC) {
             throw new IllegalArgumentException("Not an ICC profile, missing file signature");
+        }
+
+        if (size < ICC_PROFILE_HEADER_SIZE) { // Unsigned 32 bit value, may narrow to negative
+            throw new IllegalArgumentException("Invalid ICC profile data, profile size < " + ICC_PROFILE_HEADER_SIZE + ": " + Integer.toUnsignedString(size));
         }
 
         return size;
