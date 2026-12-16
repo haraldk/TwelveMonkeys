@@ -39,6 +39,7 @@ import com.twelvemonkeys.io.enc.Encoder;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -83,6 +84,31 @@ public class LZWDecoderTest extends DecoderAbstractTest {
         InputStream unpacked = getClass().getResourceAsStream("/lzw/unpacked-long.bin");
 
         assertSameStreamContents(unpacked, stream);
+    }
+
+    /**
+     * Test that we do in fact bulk read bytes when reading LZW encoded tiff and that
+     * shorter than expected (smaller than buffer size) reads still decode correctly.
+     */
+    @Test
+    public void testShortBulkReads() throws IOException {
+        InputStream packed = new FilterInputStream(getClass().getResourceAsStream("/lzw/lzw-long.bin")) {
+            @Override
+            public int read() {
+                throw new AssertionError("Expected bulk reads");
+            }
+
+            @Override
+            public int read(byte[] bytes, int off, int len) throws IOException {
+                // test correctness under smaller than expected reads
+                return super.read(bytes, off, Math.min(len, 7));
+            }
+        };
+
+        try (InputStream decoded = new DecoderStream(packed, LZWDecoder.create(false), 1024);
+             InputStream expected = getClass().getResourceAsStream("/lzw/unpacked-long.bin")) {
+            assertSameStreamContents(expected, decoded);
+        }
     }
 
     @Test

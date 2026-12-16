@@ -58,6 +58,13 @@ abstract class LZWDecoder implements Decoder {
 
     private static final int TABLE_SIZE = 1 << MAX_BITS;
 
+    /**
+     * Buffer reads to avoid per byte synchronization costs of BufferedInputStream
+     */
+    private final byte[] input = new byte[1024];
+    private int inputPos;
+    private int inputLength;
+
     private final LZWString[] table;
     private int tableLength;
     int bitsPerCode;
@@ -194,6 +201,19 @@ abstract class LZWDecoder implements Decoder {
         return oldBitReversedStream ? new LZWCompatibilityDecoder() : new LZWSpecDecoder();
     }
 
+    final int readByte(final InputStream stream) throws IOException {
+        if (inputPos >= inputLength) {
+            inputLength = stream.read(input);
+            inputPos = 0;
+
+            if (inputLength < 0) {
+                return -1;
+            }
+        }
+
+        return input[inputPos++] & 0xff;
+    }
+
     static final class LZWSpecDecoder extends LZWDecoder {
 
         protected LZWSpecDecoder() {
@@ -211,7 +231,7 @@ abstract class LZWDecoder implements Decoder {
             }
 
             int code;
-            int read = stream.read();
+            int read = readByte(stream);
             if (read < 0) {
                 eofReached = true;
                 return EOI_CODE;
@@ -221,7 +241,7 @@ abstract class LZWDecoder implements Decoder {
             nextBits += 8;
 
             if (nextBits < bitsPerCode) {
-                read = stream.read();
+                read = readByte(stream);
                 if (read < 0) {
                     eofReached = true;
                     return EOI_CODE;
@@ -260,7 +280,7 @@ abstract class LZWDecoder implements Decoder {
             }
 
             int code;
-            int read = stream.read();
+            int read = readByte(stream);
             if (read < 0) {
                 eofReached = true;
                 return EOI_CODE;
@@ -270,7 +290,7 @@ abstract class LZWDecoder implements Decoder {
             nextBits += 8;
 
             if (nextBits < bitsPerCode) {
-                read = stream.read();
+                read = readByte(stream);
                 if (read < 0) {
                     eofReached = true;
                     return EOI_CODE;
