@@ -384,6 +384,25 @@ public class WebPImageReaderTest extends ImageReaderAbstractTest<WebPImageReader
     }
 
     @Test
+    public void testICCProfileSizeOutOfRange() throws IOException {
+        // 166 byte image with an 'ICCP' chunk, where the profile header declares a size of 0xffffffff
+        byte[] poc = Base64.getDecoder().decode(
+                "UklGRp4AAABXRUJQVlA4WAoAAAAgAAAADwAADwAASUNDUIAAAAD/////AAAAAAAAAAAAAAAAUkdCIAAAAAAAAAAAAAAAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==");
+
+        WebPImageReader reader = createReader();
+
+        try (ImageInputStream stream = new ByteArrayImageInputStream(poc)) {
+            reader.setInput(stream);
+
+            IIOException exception = assertThrows(IIOException.class, () -> reader.read(0));
+            assertTrue(exception.getMessage().contains("ICCP"), exception.getMessage());
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
     public void testLosslessColorIndexOutsideColorTable() throws IOException {
         // #1361: indices >= color_table_size must decode as transparent black (0x00000000)
         WebPImageReader reader = createReader();
