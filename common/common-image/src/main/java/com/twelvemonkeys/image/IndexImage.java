@@ -497,6 +497,15 @@ class IndexImage {
                 break;
             }
 
+            // The split point may fall outside the cube: the loop above can move min up, and
+            // lastAdd stays -1 when no value below the half way point was counted.
+            splitLo = Math.max(splitLo, min[splitChannel]);
+            splitHi = Math.min(splitHi, max[splitChannel]);
+
+            if (splitLo >= splitHi) {
+                return null;// no split to make.
+            }
+
             // System.out.println("Split: " + splitChannel + "@"
             //                    + splitLo + "-"+splitHi +
             //                    " Count: " + tcount  + " of " + count +
