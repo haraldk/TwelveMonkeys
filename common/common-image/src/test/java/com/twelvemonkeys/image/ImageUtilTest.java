@@ -533,6 +533,29 @@ class ImageUtilTest {
         assertInstanceOf(IndexColorModel.class, image.getColorModel());
     }
 
+    // Issue #1431
+    @Test
+    void testIndexImageQualityColorSelection() {
+        // Color histogram that makes the median cut split a cube outside its own bounds
+        int[] colors = {
+                0x200000, 0x080080, 0x000400, 0x000800, 0x400000, 0x800000, 0x000080,
+                0x000081, 0x000002, 0x008000, 0x108000, 0x002000, 0x002800
+        };
+        int[] counts = {3, 1, 2, 1, 5, 8, 1, 2, 1, 1, 1, 1, 5};
+
+        BufferedImage source = new BufferedImage(32, 1, BufferedImage.TYPE_INT_RGB);
+        for (int i = 0, x = 0; i < colors.length; i++) {
+            for (int c = 0; c < counts[i]; c++) {
+                source.setRGB(x++, 0, colors[i]);
+            }
+        }
+
+        BufferedImage image = ImageUtil.createIndexed(source, 256, null, ImageUtil.COLOR_SELECTION_QUALITY);
+
+        assertNotNull(image, "Image was null");
+        assertInstanceOf(IndexColorModel.class, image.getColorModel());
+    }
+
     // Issue #1019
     @Test
     void testCreateRotatedQuadrantPreservesNoAlpha() {
