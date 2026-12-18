@@ -350,6 +350,89 @@ public class TIFFWriterTest extends MetadataWriterAbstractTest {
         }
     }
 
+    @Test
+    public void testWriteIFDAndValuesOnWordBoundary() throws IOException {
+        // See issue #1092, the IFD and values must begin on a word boundary
+        ArrayList<Entry> entries = new ArrayList<>();
+        entries.add(new TIFFEntry(TIFF.TAG_IMAGE_WIDTH, TIFF.TYPE_SHORT, 1600));
+        entries.add(new TIFFEntry(TIFF.TAG_DOCUMENT_NAME, TIFF.TYPE_ASCII, "Odd")); // 4 bytes, inline
+        entries.add(new TIFFEntry(TIFF.TAG_SOFTWARE, TIFF.TYPE_ASCII, "TwelveMonkeys")); // 14 bytes
+        entries.add(new TIFFEntry(TIFF.TAG_ARTIST, TIFF.TYPE_ASCII, "Harald K")); // 9 bytes
+        entries.add(new TIFFEntry(TIFF.TAG_JPEG_TABLES, TIFF.TYPE_UNDEFINED, new byte[] {1, 2, 3, 4, 5})); // 5 bytes
+        entries.add(new TIFFEntry(TIFF.TAG_COPYRIGHT, TIFF.TYPE_ASCII, "(C) 12")); // 7 bytes
+        Directory directory = new IFD(entries);
+
+        ByteArrayOutputStream output = new FastByteArrayOutputStream(1024);
+
+        try (ImageOutputStream imageStream = ImageIO.createImageOutputStream(output)) {
+            createWriter().write(directory, imageStream);
+        }
+
+        byte[] data = output.toByteArray();
+        assertWordAligned(data, 4);
+
+        Directory read = new TIFFReader().read(new ByteArrayImageInputStream(data));
+        assertEquals(directory, ((CompoundDirectory) read).getDirectory(0));
+    }
+
+    @Test
+    public void testWriteIFDAtOddStreamPositionOnWordBoundary() throws IOException {
+        // See issue #1092, the IFD must begin on a word boundary, even if the data before it has odd length
+        ArrayList<Entry> entries = new ArrayList<>();
+        entries.add(new TIFFEntry(TIFF.TAG_IMAGE_WIDTH, TIFF.TYPE_SHORT, 1600));
+        entries.add(new TIFFEntry(TIFF.TAG_SOFTWARE, TIFF.TYPE_ASCII, "TwelveMonkeys")); // 14 bytes
+        Directory directory = new IFD(entries);
+
+        ByteArrayOutputStream output = new FastByteArrayOutputStream(1024);
+
+        TIFFWriter writer = createWriter();
+        try (ImageOutputStream imageStream = ImageIO.createImageOutputStream(output)) {
+            writer.writeTIFFHeader(imageStream);
+            writer.writeOffset(imageStream, 0); // IFD0 pointer, updated below
+            imageStream.write(new byte[] {1, 2, 3}); // "Image data" of odd length
+
+            long pointerOffset = imageStream.getStreamPosition();
+            long ifdOffset = writer.writeIFD(entries, imageStream);
+            writer.writeOffset(imageStream, 0); // No next IFD
+
+            assertEquals(0, ifdOffset % 2, "IFD offset not on word boundary: " + ifdOffset);
+
+            imageStream.seek(4);
+            writer.writeOffset(imageStream, ifdOffset);
+            assertEquals(11, pointerOffset);
+        }
+
+        byte[] data = output.toByteArray();
+        assertWordAligned(data, 4);
+
+        Directory read = new TIFFReader().read(new ByteArrayImageInputStream(data));
+        assertEquals(directory, ((CompoundDirectory) read).getDirectory(0));
+    }
+
+    private static void assertWordAligned(final byte[] data, final int ifdPointerOffset) throws IOException {
+        try (ImageInputStream input = new ByteArrayImageInputStream(data)) {
+            input.setByteOrder(data[0] == 'I' ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN);
+            input.seek(ifdPointerOffset);
+
+            long ifdOffset = input.readUnsignedInt();
+            assertEquals(0, ifdOffset % 2, "IFD offset not on word boundary: " + ifdOffset);
+
+            input.seek(ifdOffset);
+            int count = input.readUnsignedShort();
+
+            for (int i = 0; i < count; i++) {
+                int tag = input.readUnsignedShort();
+                int type = input.readUnsignedShort();
+                long valueCount = input.readUnsignedInt();
+                long valueOffset = input.readUnsignedInt();
+
+                if (TIFF.TYPE_LENGTHS[type] * valueCount > 4) {
+                    assertEquals(0, valueOffset % 2, "Value offset for tag " + tag + " not on word boundary: " + valueOffset);
+                }
+            }
+        }
+    }
+
     private static final class NullImageOutputStream extends ImageOutputStreamImpl {
         @Override
         public void write(int b) {
