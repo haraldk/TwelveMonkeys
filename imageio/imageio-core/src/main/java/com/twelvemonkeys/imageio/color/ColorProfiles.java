@@ -258,24 +258,8 @@ public final class ColorProfiles {
             dataInput.readFully(header);
 
             int size = validateHeaderAndGetSize(header);
-
-            // Size is unverified, grow the buffer as data arrives instead of allocating it up front
-            byte[] data = header;
-            int offset = ICC_PROFILE_HEADER_SIZE;
-
-            while (offset < size) {
-                if (offset == data.length) {
-                    data = Arrays.copyOf(data, (int) Math.min(size, 2L * data.length));
-                }
-
-                int count = dataInput.read(data, offset, data.length - offset);
-
-                if (count < 0) {
-                    throw new EOFException();
-                }
-
-                offset += count;
-            }
+            byte[] data = Arrays.copyOf(header, size);
+            dataInput.readFully(data, header.length, size - header.length);
 
             return createProfile(data);
         }
@@ -360,17 +344,17 @@ public final class ColorProfiles {
             throw new IllegalArgumentException("Truncated ICC profile data, length < 128: " + input.length);
         }
 
-        int size = intBigEndian(input, ICC_Profile.icHdrSize);
+        long size = Integer.toUnsignedLong(intBigEndian(input, ICC_Profile.icHdrSize));
 
         if (intBigEndian(input, ICC_Profile.icHdrMagic) != ICC_PROFILE_MAGIC) {
             throw new IllegalArgumentException("Not an ICC profile, missing file signature");
         }
 
-        if (size < ICC_PROFILE_HEADER_SIZE) { // Unsigned 32 bit value, may narrow to negative
-            throw new IllegalArgumentException("Invalid ICC profile data, profile size < " + ICC_PROFILE_HEADER_SIZE + ": " + Integer.toUnsignedString(size));
+        if (size < ICC_PROFILE_HEADER_SIZE || size > Integer.MAX_VALUE) { // Unsigned 32 bit value
+            throw new IllegalArgumentException("Invalid ICC profile data, profile size out of range: " + size);
         }
 
-        return size;
+        return (int) size;
     }
 
     private static ICC_Profile getInternalProfile(final byte[] profileHeader) {

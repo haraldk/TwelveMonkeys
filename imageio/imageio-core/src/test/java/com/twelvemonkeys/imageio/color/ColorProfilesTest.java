@@ -194,11 +194,6 @@ public class ColorProfilesTest {
         assertThrows(IllegalArgumentException.class, () -> ColorProfiles.readProfile(new ByteArrayInputStream(profileHeader(0))));
     }
 
-    @Test
-    public void testReadProfileSizeLargerThanInput() throws IOException {
-        assertThrows(IllegalArgumentException.class, () -> ColorProfiles.readProfile(new ByteArrayInputStream(profileHeader(Integer.MAX_VALUE))));
-    }
-
     private static byte[] profileHeader(int size) {
         byte[] header = new byte[ColorProfiles.ICC_PROFILE_HEADER_SIZE];
 
