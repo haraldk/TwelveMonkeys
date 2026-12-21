@@ -67,7 +67,7 @@ final class JFXXThumbnail {
                         int w = segment.thumbnail[0] & 0xff;
                         int h = segment.thumbnail[1] & 0xff;
 
-                        if (segment.thumbnail.length >= 2 + 768 + w * h) {
+                        if (w > 0 && h > 0 && segment.thumbnail.length >= 2 + 768 + w * h) {
                             return new IndexedThumbnailReader(w, h, segment.thumbnail, 2, segment.thumbnail, 2 + 768);
                         }
 
@@ -77,7 +77,7 @@ final class JFXXThumbnail {
                         w = segment.thumbnail[0] & 0xff;
                         h = segment.thumbnail[1] & 0xff;
 
-                        if (segment.thumbnail.length >= 2 + w * h * 3) {
+                        if (w > 0 && h > 0 && segment.thumbnail.length >= 2 + w * h * 3) {
                             return new UncompressedThumbnailReader(w, h, segment.thumbnail, 2);
                         }
 
