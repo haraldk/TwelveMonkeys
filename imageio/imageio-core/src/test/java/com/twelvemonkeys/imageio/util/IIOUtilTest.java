@@ -247,11 +247,38 @@ public class IIOUtilTest {
     public void subsampleRowPeriod2_1BitOffset1() {
         int period = 2;
 
-        byte[] input = {(byte) 0xaa, (byte) 0xaa, (byte) 0xaa};
+        byte[] input = {(byte) 0x55, (byte) 0x55, (byte) 0x55};
         byte[] output = new byte[divCeil(input.length, period)];
         byte[] expected = {(byte) 0xff, (byte) 0xf0};
 
-        IIOUtil.subsampleRow(input, 1, input.length * 8, output, 0, 1, 1, period);
+        IIOUtil.subsampleRow(input, 1, input.length * 8 - 1, output, 0, 1, 1, period);
+
+        assertArrayEquals(expected, output);
+    }
+
+    @Test
+    public void subsampleRowPeriod2_4BitOffset1() {
+        int period = 2;
+
+        byte[] input = {(byte) 0x01, (byte) 0x23, (byte) 0x45, (byte) 0x67};
+        byte[] output = new byte[2];
+        byte[] expected = {(byte) 0x13, (byte) 0x57};
+
+        IIOUtil.subsampleRow(input, 1, input.length * 2 - 1, output, 0, 1, 4, period);
+
+        assertArrayEquals(expected, output);
+    }
+
+    @Test
+    public void subsampleRowPeriod3_2BitSourceAndDestOffset() {
+        int period = 3;
+
+        // Pixels 2, 5, 8 and 11 to pixels 2, 3, 4 and 5
+        byte[] input = {(byte) 0b00_00_11_00, (byte) 0b00_10_00_00, (byte) 0b01_00_00_10};
+        byte[] output = {(byte) 0xff, (byte) 0xff};
+        byte[] expected = {(byte) 0b11_11_11_10, (byte) 0b01_10_11_11};
+
+        IIOUtil.subsampleRow(input, 2, 10, output, 2, 1, 2, period);
 
         assertArrayEquals(expected, output);
     }
