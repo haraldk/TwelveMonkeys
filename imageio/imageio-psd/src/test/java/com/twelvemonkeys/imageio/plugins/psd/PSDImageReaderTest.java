@@ -850,6 +850,59 @@ public class PSDImageReaderTest extends ImageReaderAbstractTest<PSDImageReader> 
     }
 
     @Test
+    void layerChannelIdOutOfBounds() throws IOException {
+        // Channel id 1 is out of bounds for the single band of a gray scale layer
+        byte[] data = createLayeredPSD(createLayer(12, 0, new byte[0], 1));
+
+        PSDImageReader reader = createReader();
+
+        try (ImageInputStream stream = new ByteArrayImageInputStream(data)) {
+            reader.setInput(stream);
+
+            IIOException exception = assertThrows(IIOException.class, () -> reader.read(1));
+            assertThat(exception.getMessage(), containsString("layer channel id"));
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
+    void layerChannelIdMaxValue() throws IOException {
+        byte[] data = createLayeredPSD(createLayer(12, 0, new byte[0], Short.MAX_VALUE));
+
+        PSDImageReader reader = createReader();
+
+        try (ImageInputStream stream = new ByteArrayImageInputStream(data)) {
+            reader.setInput(stream);
+
+            IIOException exception = assertThrows(IIOException.class, () -> reader.read(1));
+            assertThat(exception.getMessage(), containsString("layer channel id"));
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
+    void layerChannelIdInBounds() throws IOException {
+        byte[] data = createLayeredPSD(createLayer(12, 0, new byte[0], 0));
+
+        PSDImageReader reader = createReader();
+
+        try (ImageInputStream stream = new ByteArrayImageInputStream(data)) {
+            reader.setInput(stream);
+
+            BufferedImage layer = reader.read(1);
+            assertEquals(1, layer.getWidth());
+            assertEquals(1, layer.getHeight());
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
     @Timeout(value = 1, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void negativeColorDataLength() throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -1049,6 +1102,10 @@ public class PSDImageReaderTest extends ImageReaderAbstractTest<PSDImageReader> 
     }
 
     private static byte[] createLayer(long extraDataSize, int layerBlendingDataSize, byte[] additionalLayerInfo) throws IOException {
+        return createLayer(extraDataSize, layerBlendingDataSize, additionalLayerInfo, 0);
+    }
+
+    private static byte[] createLayer(long extraDataSize, int layerBlendingDataSize, byte[] additionalLayerInfo, int channelId) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 
         try (DataOutputStream dataStream = new DataOutputStream(bytes)) {
@@ -1057,7 +1114,7 @@ public class PSDImageReaderTest extends ImageReaderAbstractTest<PSDImageReader> 
             dataStream.writeInt(1);          // bottom
             dataStream.writeInt(1);          // right
             dataStream.writeShort(1);        // channels
-            dataStream.writeShort(0);        // channel id
+            dataStream.writeShort(channelId);
             dataStream.writeInt(3);          // channel data length
             dataStream.writeBytes("8BIM");   // blend mode signature
             dataStream.writeBytes("norm");   // blend mode
