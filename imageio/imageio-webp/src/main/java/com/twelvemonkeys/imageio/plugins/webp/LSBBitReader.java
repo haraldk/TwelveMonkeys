@@ -68,6 +68,7 @@ public final class LSBBitReader {
      *
      * @param bits the number of bits to read
      * @return a signed long built from the requested bits (truncated to the low 64 bits)
+     * @throws EOFException if the stream ends before all the bits are read
      * @throws IOException if an I/O error occurs
      * @see LSBBitReader#peekBits
      */
@@ -80,6 +81,7 @@ public final class LSBBitReader {
      * Does not advance the bitOffset or the underlying input stream.
      * As only 56 bits are buffered (in the worst case) peeking more is not possible without advancing the reader and
      * as such disallowed.
+     * Any bits after the end of the stream are 0.
      *
      * @param bits the number of bits to peek (max 56)
      * @return a signed long built from the requested bits
@@ -103,9 +105,16 @@ public final class LSBBitReader {
                 resetBuffer();
             }
 
-            long ret = (buffer >>> bitOffset) & ((1L << bits) - 1);
+            // All 64 bits are consumed at the end of the stream, and shifting by 64 is a no-op
+            long ret = bitOffset < 64 ? (buffer >>> bitOffset) & ((1L << bits) - 1) : 0;
 
-            if (!peek) {
+            // Codes of length 0 consume nothing, there's no need to refill (or hit the end of the stream) for these
+            if (!peek && bits > 0) {
+                if (bitOffset + bits > 64) {
+                    // The buffer always has at least 57 bits, except at the end of the stream
+                    throw new EOFException("Unexpected end of WebP stream");
+                }
+
                 bitOffset += bits;
 
                 if (bitOffset >= 8) {

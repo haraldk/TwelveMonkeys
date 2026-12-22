@@ -3,8 +3,12 @@ package com.twelvemonkeys.imageio.plugins.webp;
 import com.twelvemonkeys.imageio.stream.ByteArrayImageInputStream;
 
 import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteOrder;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -97,12 +101,7 @@ public class LSBBitReaderTest {
         assertEquals(8192, bitReader.readBits(14));
         assertEquals(16384, bitReader.readBits(15));
 
-//         assertThrows(EOFException.class, new ThrowingRunnable() {
-//             @Override
-//             public void run() throws Throwable {
-//                 bitReader.readBits(1);
-//             }
-//         });
+        assertThrows(EOFException.class, () -> bitReader.readBits(1));
     }
 
     @Test
@@ -164,12 +163,7 @@ public class LSBBitReaderTest {
         assertEquals(16384, bitReader.peekBits(15));
         assertEquals(16384, bitReader.readBits(15));
 
-//         assertThrows(EOFException.class, new ThrowingRunnable() {
-//             @Override
-//             public void run() throws Throwable {
-//                 bitReader.readBits(1);
-//             }
-//         });
+        assertThrows(EOFException.class, () -> bitReader.readBits(1));
     }
 
     @Test
@@ -248,12 +242,39 @@ public class LSBBitReaderTest {
         assertEquals(16384, bitReader.peekBits(15));
         assertEquals(16384, bitReader.readBits(15));
 
-//         assertThrows(EOFException.class, new ThrowingRunnable() {
-//             @Override
-//             public void run() throws Throwable {
-//                 bitReader.readBits(1);
-//             }
-//         });
+        assertThrows(EOFException.class, () -> bitReader.readBits(1));
+    }
+
+    @Test
+    public void testReadZeroBitsAtEndOfStream() throws IOException {
+        AtomicInteger readsPastEnd = new AtomicInteger();
+        ImageInputStream stream = new MemoryCacheImageInputStream(new ByteArrayInputStream(new byte[9]) {
+            @Override
+            public synchronized int read(byte[] b, int off, int len) {
+                int read = super.read(b, off, len);
+
+                if (read < 0) {
+                    readsPastEnd.incrementAndGet();
+                }
+
+                return read;
+            }
+        });
+        stream.setByteOrder(ByteOrder.LITTLE_ENDIAN);
+
+        LSBBitReader bitReader = new LSBBitReader(stream);
+        assertEquals(0, bitReader.readBits(56));
+        assertEquals(0, bitReader.readBits(16));
+        int before = readsPastEnd.get();
+
+        // Codes with a single symbol are 0 bits long, and may be read any number of times after the last byte
+        for (int i = 0; i < 100; i++) {
+            assertEquals(0, bitReader.peekBits(8));
+            assertEquals(0, bitReader.readBits(0));
+        }
+
+        assertEquals(before, readsPastEnd.get());
+        assertThrows(EOFException.class, () -> bitReader.readBits(1));
     }
 
     private static LSBBitReader createBitReader(final byte[] data) {
