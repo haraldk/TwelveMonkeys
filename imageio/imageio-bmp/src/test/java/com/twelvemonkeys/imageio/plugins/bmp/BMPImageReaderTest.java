@@ -34,7 +34,6 @@ import com.twelvemonkeys.imageio.util.ImageReaderAbstractTest;
 import com.twelvemonkeys.xml.XMLSerializer;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Disabled;
 import org.mockito.InOrder;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
@@ -49,6 +48,7 @@ import javax.imageio.metadata.IIOMetadata;
 import javax.imageio.metadata.IIOMetadataNode;
 import javax.imageio.spi.IIORegistry;
 import javax.imageio.spi.ImageReaderSpi;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.*;
 import java.awt.image.*;
 import java.io.ByteArrayInputStream;
@@ -212,56 +212,58 @@ public class BMPImageReaderTest extends ImageReaderAbstractTest<BMPImageReader> 
         }
     }
 
-    @Disabled("Known issue: Subsampled reading is currently broken")
     @Test
-    public void testReadWithSubsampleParamPixelsIndexed8() throws IOException {
-        ImageReader reader = createReader();
-        TestData data = getTestData().get(0);
-        reader.setInput(data.getInputStream());
-
-        ImageReadParam param = reader.getDefaultReadParam();
-
-        BufferedImage image = null;
-        BufferedImage subsampled = null;
-        try {
-            image = reader.read(0, param);
-
-            param.setSourceSubsampling(2, 2, 0, 0);
-            subsampled = reader.read(0, param);
+    public void testReadWithSubsampleParamPixelsAllData() throws IOException {
+        for (TestData data : getTestData()) {
+            assertSubsampledReadEquals(data, null, 2, 2, 0, 0);
+            assertSubsampledReadEquals(data, null, 3, 2, 1, 1);
+            assertSubsampledReadEquals(data, null, 1, 5, 0, 4);
+            assertSubsampledReadEquals(data, null, 5, 1, 3, 0);
         }
-        catch (IOException e) {
-            failBecause("Image could not be read", e);
-        }
-
-        assertSubsampledImageDataEquals("Subsampled image data does not match expected", image, subsampled, param);
     }
 
-    // TODO: 1. Subsampling is currently broken, should fix it.
-    //       2. BMPs are (normally) stored bottom/up, meaning y subsampling offsets will differ from normal
-    //          subsampling of the same data with an offset... Should we deal with this in the reader? Yes?
-    @Disabled("Known issue: Subsampled reading is currently broken")
     @Test
-    @Override
-    public void testReadWithSubsampleParamPixels() throws IOException {
+    public void testReadWithSubsampleAndSourceRegionParamPixelsAllData() throws IOException {
+        for (TestData data : getTestData()) {
+            Dimension size = data.getDimension(0);
+
+            assertSubsampledReadEquals(data, new Rectangle(3, 5, 21, 13), 2, 2, 0, 0);
+            assertSubsampledReadEquals(data, new Rectangle(9, 7, 22, 16), 3, 4, 2, 1);
+            // Lower right corner
+            assertSubsampledReadEquals(data, new Rectangle(size.width - 18, size.height - 11, 18, 11), 2, 3, 1, 0);
+        }
+    }
+
+    @Test
+    public void testReadTopDownWithSourceRegionParam() throws IOException {
+        // Rows are stored top/down, region is close to the bottom
+        TestData data = new TestData(getClassLoaderResource("/bmpsuite/g/pal8topdown.bmp"), new Dimension(127, 64));
+
+        assertReadWithSourceRegionParamEqualImage(new Rectangle(10, 50, 20, 14), data, 0);
+    }
+
+    private void assertSubsampledReadEquals(TestData data, Rectangle region, int xSub, int ySub, int xOff, int yOff) throws IOException {
         ImageReader reader = createReader();
-        TestData data = getTestData().get(19); // RGB 24
-        reader.setInput(data.getInputStream());
 
-        ImageReadParam param = reader.getDefaultReadParam();
+        try (ImageInputStream input = data.getInputStream()) {
+            reader.setInput(input);
 
-        BufferedImage image = null;
-        BufferedImage subsampled = null;
-        try {
-            image = reader.read(0, param);
+            ImageReadParam param = reader.getDefaultReadParam();
+            BufferedImage image = reader.read(0, param);
 
-            param.setSourceSubsampling(2, 2, 0, 0);
-            subsampled = reader.read(0, param);
+            if (region != null) {
+                image = image.getSubimage(region.x, region.y, region.width, region.height);
+            }
+
+            param.setSourceRegion(region);
+            param.setSourceSubsampling(xSub, ySub, xOff, yOff);
+
+            String message = String.format("%s, region: %s, subsampling: %d/%d, offset: %d/%d", data, region, xSub, ySub, xOff, yOff);
+            assertSubsampledImageDataEquals(message, image, reader.read(0, param), param);
         }
-        catch (IOException e) {
-            failBecause("Image could not be read", e);
+        finally {
+            reader.dispose();
         }
-
-        assertSubsampledImageDataEquals("Subsampled image data does not match expected", image, subsampled, param);
     }
 
     @Test

@@ -334,13 +334,16 @@ public final class IIOUtil {
             int mask = (1 << pixelStride) - 1;
 
             for (int x = 0; x < srcWidth; x += samplePeriod) {
-                int dstOff = (destPos + x / samplePeriod) * pixelStride / 8;
-                int srcOff = (srcPos + x) * pixelStride / 8;
+                int dstBit = (destPos + x / samplePeriod) * pixelStride;
+                int srcBit = (srcPos + x) * pixelStride;
 
-                int srcBitPos = 8 - pixelStride - (x * pixelStride) % 8;
+                int dstOff = dstBit / 8;
+                int srcOff = srcBit / 8;
+
+                int srcBitPos = 8 - pixelStride - srcBit % 8;
                 int srcMask = mask << srcBitPos;
 
-                int dstBitPos = 8 - pixelStride - (x * pixelStride / samplePeriod) % 8;
+                int dstBitPos = 8 - pixelStride - dstBit % 8;
                 int dstMask = ~(mask << dstBitPos);
 
                 int val = ((srcRow[srcOff] & srcMask) >> srcBitPos);

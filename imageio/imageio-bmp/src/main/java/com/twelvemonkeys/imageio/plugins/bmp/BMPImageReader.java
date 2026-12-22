@@ -405,7 +405,8 @@ public final class BMPImageReader extends ImageReaderBase {
 
             processImageProgress(100f * y / height);
 
-            if (height - 1 - y < srcRegion.y) {
+            // Stop when done with the source region
+            if (header.topDown ? y >= srcRegion.y + srcRegion.height : height - 1 - y < srcRegion.y) {
                 break;
             }
 
@@ -504,7 +505,7 @@ public final class BMPImageReader extends ImageReaderBase {
         int dstY = (srcY - srcRegion.y) / ySub;
 
         // If subsampled or outside source region, skip entire row
-        if (srcY % ySub != 0 || srcY < srcRegion.y || srcY >= srcRegion.y + srcRegion.height) {
+        if ((srcY - srcRegion.y) % ySub != 0 || srcY < srcRegion.y || srcY >= srcRegion.y + srcRegion.height) {
             input.skipBytes(rowDataByte.length);
 
             return;
@@ -514,7 +515,7 @@ public final class BMPImageReader extends ImageReaderBase {
 
         // Subsample horizontal
         if (xSub != 1) {
-            IIOUtil.subsampleRow(rowDataByte, srcRegion.x, srcRegion.width, rowDataByte, 0, samplesPerPixel, bitsPerSample, xSub);
+            IIOUtil.subsampleRow(rowDataByte, srcRegion.x * samplesPerPixel, srcRegion.width, rowDataByte, 0, samplesPerPixel, bitsPerSample, xSub);
         }
 
         destChannel.setDataElements(0, dstY, srcChannel);
@@ -527,7 +528,7 @@ public final class BMPImageReader extends ImageReaderBase {
         int dstY = (srcY - srcRegion.y) / ySub;
 
         // If subsampled or outside source region, skip entire row
-        if (srcY % ySub != 0 || srcY < srcRegion.y || srcY >= srcRegion.y + srcRegion.height) {
+        if ((srcY - srcRegion.y) % ySub != 0 || srcY < srcRegion.y || srcY >= srcRegion.y + srcRegion.height) {
             input.skipBytes(rowDataUShort.length * 2 + (rowDataUShort.length % 2) * 2);
 
             return;
@@ -542,9 +543,7 @@ public final class BMPImageReader extends ImageReaderBase {
 
         // Subsample horizontal
         if (xSub != 1) {
-            for (int x = 0; x < srcRegion.width / xSub; x++) {
-                rowDataUShort[srcRegion.x + x] = rowDataUShort[srcRegion.x + x * xSub];
-            }
+            IIOUtil.subsampleRow(rowDataUShort, srcRegion.x, srcRegion.width, rowDataUShort, 0, 1, 16, xSub);
         }
 
         destChannel.setDataElements(0, dstY, srcChannel);
@@ -557,7 +556,7 @@ public final class BMPImageReader extends ImageReaderBase {
         int dstY = (srcY - srcRegion.y) / ySub;
 
         // If subsampled or outside source region, skip entire row
-        if (srcY % ySub != 0 || srcY < srcRegion.y || srcY >= srcRegion.y + srcRegion.height) {
+        if ((srcY - srcRegion.y) % ySub != 0 || srcY < srcRegion.y || srcY >= srcRegion.y + srcRegion.height) {
             input.skipBytes(rowDataInt.length * 4);
 
             return;
@@ -567,9 +566,7 @@ public final class BMPImageReader extends ImageReaderBase {
 
         // Subsample horizontal
         if (xSub != 1) {
-            for (int x = 0; x < srcRegion.width / xSub; x++) {
-                rowDataInt[srcRegion.x + x] = rowDataInt[srcRegion.x + x * xSub];
-            }
+            IIOUtil.subsampleRow(rowDataInt, srcRegion.x, srcRegion.width, rowDataInt, 0, 1, 32, xSub);
         }
 
         destChannel.setDataElements(0, dstY, srcChannel);
@@ -606,7 +603,8 @@ public final class BMPImageReader extends ImageReaderBase {
             return raster;
         }
 
-        return raster.createChild(rect.x / xSub, 0, rect.width / xSub, 1, 0, 0, bands);
+        // Subsampled rows always start at 0
+        return raster.createChild(xSub == 1 ? rect.x : 0, 0, (rect.width + xSub - 1) / xSub, 1, 0, 0, bands);
     }
 
     private WritableRaster clipToRect(final WritableRaster raster, final Rectangle rect, final int[] bands) {
