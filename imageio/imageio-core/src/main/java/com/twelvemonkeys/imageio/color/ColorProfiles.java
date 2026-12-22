@@ -324,7 +324,7 @@ public final class ColorProfiles {
     }
 
     private static byte[] limit(byte[] input, int size) {
-        return input.length == size ? input : Arrays.copyOf(input, size);
+        return input.length <= size ? input : Arrays.copyOf(input, size);
     }
 
     private static int validateAndGetSize(byte[] input) {
@@ -344,13 +344,17 @@ public final class ColorProfiles {
             throw new IllegalArgumentException("Truncated ICC profile data, length < 128: " + input.length);
         }
 
-        int size = intBigEndian(input, ICC_Profile.icHdrSize);
+        long size = Integer.toUnsignedLong(intBigEndian(input, ICC_Profile.icHdrSize));
 
         if (intBigEndian(input, ICC_Profile.icHdrMagic) != ICC_PROFILE_MAGIC) {
             throw new IllegalArgumentException("Not an ICC profile, missing file signature");
         }
 
-        return size;
+        if (size < ICC_PROFILE_HEADER_SIZE || size > Integer.MAX_VALUE) { // Unsigned 32 bit value
+            throw new IllegalArgumentException("Invalid ICC profile data, profile size out of range: " + size);
+        }
+
+        return (int) size;
     }
 
     private static ICC_Profile getInternalProfile(final byte[] profileHeader) {

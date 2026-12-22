@@ -180,6 +180,37 @@ public class ColorProfilesTest {
     }
 
     @Test
+    public void testCreateProfileRawNegativeSize() {
+        assertThrows(IllegalArgumentException.class, () -> ColorProfiles.createProfileRaw(profileHeader(0xffffffff)));
+    }
+
+    @Test
+    public void testReadProfileNegativeSize() throws IOException {
+        assertThrows(IllegalArgumentException.class, () -> ColorProfiles.readProfile(new ByteArrayInputStream(profileHeader(0xffffffff))));
+    }
+
+    @Test
+    public void testReadProfileSizeSmallerThanHeader() throws IOException {
+        assertThrows(IllegalArgumentException.class, () -> ColorProfiles.readProfile(new ByteArrayInputStream(profileHeader(0))));
+    }
+
+    private static byte[] profileHeader(int size) {
+        byte[] header = new byte[ColorProfiles.ICC_PROFILE_HEADER_SIZE];
+
+        header[ICC_Profile.icHdrSize] = (byte) (size >> 24);
+        header[ICC_Profile.icHdrSize + 1] = (byte) (size >> 16);
+        header[ICC_Profile.icHdrSize + 2] = (byte) (size >> 8);
+        header[ICC_Profile.icHdrSize + 3] = (byte) size;
+
+        header[ICC_Profile.icHdrMagic] = 'a';
+        header[ICC_Profile.icHdrMagic + 1] = 'c';
+        header[ICC_Profile.icHdrMagic + 2] = 's';
+        header[ICC_Profile.icHdrMagic + 3] = 'p';
+
+        return header;
+    }
+
+    @Test
     public void testCreateProfileBytesSame() throws IOException {
         ICC_Profile profile = ICC_Profile.getInstance(getClass().getResourceAsStream("/profiles/adobe_rgb_1998.icc"));
         ICC_Profile profile1 = ColorProfiles.createProfile(profile.getData());
