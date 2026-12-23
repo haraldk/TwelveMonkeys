@@ -269,12 +269,33 @@ public class LSBBitReaderTest {
 
         // Codes with a single symbol are 0 bits long, and may be read any number of times after the last byte
         for (int i = 0; i < 100; i++) {
-            assertEquals(0, bitReader.peekBits(8));
+            assertEquals(0, bitReader.peekBits(0));
             assertEquals(0, bitReader.readBits(0));
         }
 
         assertEquals(before, readsPastEnd.get());
         assertThrows(EOFException.class, () -> bitReader.readBits(1));
+    }
+
+    @Test
+    public void testPeekBitsPastEndOfStream() throws IOException {
+        LSBBitReader bitReader = createBitReader(new byte[] {0, 0, 0, 0, 0, 0, 0, 0, 0b00000101});
+        bitReader.readBits(56);
+        bitReader.readBits(8);
+
+        // 8 bits left
+        assertThrows(EOFException.class, () -> bitReader.peekBits(9));
+        assertThrows(EOFException.class, () -> bitReader.peekBits(56));
+
+        for (int bits = 0; bits <= 8; bits++) {
+            assertEquals(5 & ((1 << bits) - 1), bitReader.peekBits(bits));
+        }
+
+        assertEquals(bitReader.peekBits(8), bitReader.readBits(8));
+
+        assertThrows(EOFException.class, () -> bitReader.peekBits(1));
+        assertEquals(0, bitReader.peekBits(0));
+        assertEquals(0, bitReader.readBits(0));
     }
 
     private static LSBBitReader createBitReader(final byte[] data) {

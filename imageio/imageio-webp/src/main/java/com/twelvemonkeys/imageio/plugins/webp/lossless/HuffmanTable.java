@@ -34,6 +34,7 @@ package com.twelvemonkeys.imageio.plugins.webp.lossless;
 import com.twelvemonkeys.imageio.plugins.webp.LSBBitReader;
 
 import javax.imageio.IIOException;
+import java.io.EOFException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -350,7 +351,12 @@ final class HuffmanTable {
      * @throws IOException when the reader throws one reading a symbol
      */
     public short readSymbol(LSBBitReader lsbBitReader) throws IOException {
-        int index = (int) lsbBitReader.peekBits(LEVEL1_BITS);
+        // A code with a single symbol is 0 bits long, there's nothing to peek
+        if (level1[0] >>> 16 == 0) {
+            return (short) level1[0];
+        }
+
+        int index = peekAvailableBits(lsbBitReader, LEVEL1_BITS);
         int lengthAndSymbol = level1[index];
 
         int length = lengthAndSymbol >>> 16;
@@ -358,7 +364,7 @@ final class HuffmanTable {
         if (length > LEVEL1_BITS) {
             // Lvl2 lookup
             lsbBitReader.readBits(LEVEL1_BITS); // Consume bits of first level
-            int level2Index = (int) lsbBitReader.peekBits(length - LEVEL1_BITS); // Peek remaining required bits
+            int level2Index = peekAvailableBits(lsbBitReader, length - LEVEL1_BITS); // Peek remaining required bits
             lengthAndSymbol = level2.get(lengthAndSymbol & 0xffff)[level2Index];
             length = lengthAndSymbol >>> 16;
         }
@@ -366,5 +372,16 @@ final class HuffmanTable {
         lsbBitReader.readBits(length); // Consume bits
 
         return (short) (lengthAndSymbol & 0xffff);
+    }
+
+    // The last codes of a stream may be shorter than the number of bits we want to peek. Peek what's left instead,
+    // the missing high bits are 0. Consuming the code will still fail if the stream is truncated.
+    private static int peekAvailableBits(LSBBitReader lsbBitReader, int bits) throws IOException {
+        try {
+            return (int) lsbBitReader.peekBits(bits);
+        }
+        catch (EOFException e) {
+            return peekAvailableBits(lsbBitReader, bits - 1);
+        }
     }
 }
