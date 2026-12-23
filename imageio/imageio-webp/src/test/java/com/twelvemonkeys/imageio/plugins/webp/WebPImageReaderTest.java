@@ -13,7 +13,10 @@ import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.*;
 import java.awt.image.*;
+import java.io.DataInputStream;
+import java.io.EOFException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
@@ -479,6 +482,44 @@ public class WebPImageReaderTest extends ImageReaderAbstractTest<WebPImageReader
                         "Unexpected pixel at (" + x + ", " + y + ")",
                         expected, image.getRGB(x, y) & mask, 0);
             }
+        }
+    }
+
+    @Test
+    public void testReadLosslessSingleSymbolCodes() throws IOException {
+        // 144x144, all prefix codes have a single symbol, so the pixels take up no bits in the stream
+        byte[] data = Base64.getDecoder().decode("UklGRhwAAABXRUJQVlA4TBAAAAAvj8AjAOhP//rR/wAAAAAA");
+
+        WebPImageReader reader = createReader();
+        try (ImageInputStream stream = new ByteArrayImageInputStream(data)) {
+            reader.setInput(stream);
+            BufferedImage image = reader.read(0);
+
+            assertEquals(144, image.getWidth());
+            assertEquals(144, image.getHeight());
+            assertEquals(0xFF7F3F1F, image.getRGB(0, 0));
+            assertEquals(0xFF7F3F1F, image.getRGB(143, 143));
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
+    public void testReadLosslessTruncated() throws IOException {
+        byte[] data;
+        try (InputStream input = getClassLoaderResource("/webp/1_webp_ll.webp").openStream()) {
+            data = new byte[20000];
+            new DataInputStream(input).readFully(data);
+        }
+
+        WebPImageReader reader = createReader();
+        try (ImageInputStream stream = new ByteArrayImageInputStream(data)) {
+            reader.setInput(stream);
+            assertThrows(EOFException.class, () -> reader.read(0));
+        }
+        finally {
+            reader.dispose();
         }
     }
 

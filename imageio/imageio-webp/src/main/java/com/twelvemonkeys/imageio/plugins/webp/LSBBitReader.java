@@ -68,6 +68,7 @@ public final class LSBBitReader {
      *
      * @param bits the number of bits to read
      * @return a signed long built from the requested bits (truncated to the low 64 bits)
+     * @throws EOFException if the stream ends before all the bits are read
      * @throws IOException if an I/O error occurs
      * @see LSBBitReader#peekBits
      */
@@ -83,6 +84,7 @@ public final class LSBBitReader {
      *
      * @param bits the number of bits to peek (max 56)
      * @return a signed long built from the requested bits
+     * @throws EOFException if the stream ends before all the bits are available
      * @throws IOException if an I/O error occurs
      * @see LSBBitReader#readBits
      */
@@ -95,12 +97,22 @@ public final class LSBBitReader {
     }
 
     private long readBits(int bits, boolean peek) throws IOException {
+        // Codes of length 0 consume nothing, there's no need to touch the stream for these
+        if (bits == 0) {
+            return 0;
+        }
+
         if (bits <= 56) {
             // Could eliminate if we never read from the underlying InputStream
             // outside this class after the object is created
             if (streamPosition != imageInput.getStreamPosition()) {
                 // Need to reset buffer as stream was read in the meantime
                 resetBuffer();
+            }
+
+            // At least 56 bits are always buffered, unless we're at the end of the stream
+            if (bitOffset + bits > 64) {
+                throw new EOFException("Unexpected end of WebP stream");
             }
 
             long ret = (buffer >>> bitOffset) & ((1L << bits) - 1);
