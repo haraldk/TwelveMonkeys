@@ -288,8 +288,8 @@ final class WebPImageReader extends ImageReaderBase {
                 // RsV|I|L|E|X|A|R
                 int reserved = lsbBitReader.readBit();
                 if (reserved != 0) {
-                    // Spec says SHOULD be 0
-                    throw new IIOException(String.format("Unexpected 'VP8X' chunk reserved value, expected 0: %d", reserved));
+                    // Spec says MUST be 0, but readers MUST ignore this field
+                    processWarningOccurred(String.format("Unexpected 'VP8X' chunk reserved value, expected 0: %d", reserved));
                 }
 
                 header.containsANIM = lsbBitReader.readBit() == 1; // A -> Anim
@@ -300,8 +300,8 @@ final class WebPImageReader extends ImageReaderBase {
 
                 reserved = (int) lsbBitReader.readBits(26); // 2 + 24 bits reserved
                 if (reserved != 0) {
-                    // Spec says SHOULD be 0
-                    throw new IIOException(String.format("Unexpected 'VP8X' chunk reserved value, expected 0: %d", reserved));
+                    // Spec says MUST be 0, but readers MUST ignore this field
+                    processWarningOccurred(String.format("Unexpected 'VP8X' chunk reserved value, expected 0: %d", reserved));
                 }
 
                 // NOTE: Spec refers to this as *Canvas* size, as opposed to *Image* size for the lossless chunk
