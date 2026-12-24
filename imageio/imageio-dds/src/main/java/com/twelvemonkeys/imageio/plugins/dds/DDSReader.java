@@ -220,11 +220,11 @@ final class DDSReader {
                 for (int k = 0; k < 4; k++) {
                     int a0 = (buffer[index++] & 0xFF);
                     int a1 = (buffer[index++] & 0xFF);
-                    // 4bit alpha to 8bit alpha
-                    alphaTable[4 * k    ] = 17 * ((a0 & 0xF0) >> 4);
-                    alphaTable[4 * k + 1] = 17 * (a0 & 0x0F);
-                    alphaTable[4 * k + 2] = 17 * ((a1 & 0xF0) >> 4);
-                    alphaTable[4 * k + 3] = 17 * (a1 & 0x0F);
+                    // 4bit alpha to 8bit alpha, first pixel in the low bits
+                    alphaTable[4 * k    ] = 17 * (a0 & 0x0F);
+                    alphaTable[4 * k + 1] = 17 * ((a0 & 0xF0) >> 4);
+                    alphaTable[4 * k + 2] = 17 * (a1 & 0x0F);
+                    alphaTable[4 * k + 3] = 17 * ((a1 & 0xF0) >> 4);
                 }
                 int c0 = (buffer[index] & 0xFF) | (buffer[index + 1] & 0xFF) << 8;
                 index += 2;

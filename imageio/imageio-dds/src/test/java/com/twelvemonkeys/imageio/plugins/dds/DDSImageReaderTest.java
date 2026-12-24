@@ -46,6 +46,7 @@ import javax.imageio.spi.ImageReaderSpi;
 import javax.imageio.stream.ImageInputStream;
 
 import java.awt.Dimension;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -186,6 +187,32 @@ public class DDSImageReaderTest extends ImageReaderAbstractTest<DDSImageReader> 
             assertEquals(1, alphas.getLength());
             IIOMetadataNode alpha = (IIOMetadataNode) alphas.item(0);
             assertEquals("none", alpha.getAttribute("value"));
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
+    void readDXT3Alpha() throws IOException {
+        // Single 4x4 block, alpha is 4 bits per pixel, first pixel in the least significant bits
+        ByteBuffer dds = ByteBuffer.allocate(144).order(ByteOrder.LITTLE_ENDIAN);
+        dds.putInt(DDS.MAGIC).putInt(DDS.HEADER_SIZE).putInt(0x1007).putInt(4).putInt(4);
+        dds.position(76);
+        dds.putInt(DDS.PIXELFORMAT_SIZE).putInt(0x4).putInt(DDSType.DXT3.fourCC());
+        dds.position(128);
+        dds.putLong(0xFEDCBA9876543210L);
+        dds.putShort((short) 0xF800).putShort((short) 0).putInt(0); // All red
+
+        ImageReader reader = createReader();
+
+        try {
+            reader.setInput(new ByteArrayImageInputStream(dds.array()));
+            BufferedImage image = reader.read(0);
+
+            for (int i = 0; i < 16; i++) {
+                assertEquals((i * 17) << 24 | 0xFF0000, image.getRGB(i % 4, i / 4), "Pixel " + i);
+            }
         }
         finally {
             reader.dispose();
