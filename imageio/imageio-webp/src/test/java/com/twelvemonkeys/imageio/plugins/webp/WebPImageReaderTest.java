@@ -16,6 +16,7 @@ import java.awt.image.*;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 
@@ -396,6 +397,34 @@ public class WebPImageReaderTest extends ImageReaderAbstractTest<WebPImageReader
 
             IIOException exception = assertThrows(IIOException.class, () -> reader.read(0));
             assertTrue(exception.getMessage().contains("ICCP"), exception.getMessage());
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
+    public void testExtendedNonZeroReservedBits() throws IOException {
+        // 100 x 60 extended format image, with all reserved bits of the 'VP8X' chunk set
+        byte[] data = Base64.getDecoder().decode(
+                "UklGRmgAAABXRUJQVlA4WAoAAADR////YwAAOwAAQUxQSBAAAAABB1DAiAgACeH/fSWi/6kCVlA4IDIAAAAwBACdASpkADwAPpFIpE0lpCOiISgAsBIJaQAACrHTp06dOnTp06dOm+AA5EAAAAAAAA==");
+
+        WebPImageReader reader = createReader();
+
+        try (ImageInputStream stream = new ByteArrayImageInputStream(data)) {
+            List<String> warnings = new ArrayList<>();
+            reader.addIIOReadWarningListener((source, warning) -> warnings.add(warning));
+            reader.setInput(stream);
+
+            assertEquals(100, reader.getWidth(0));
+            assertEquals(60, reader.getHeight(0));
+            assertEquals(2, warnings.size(), warnings.toString());
+            assertTrue(warnings.stream().allMatch(warning -> warning.contains("VP8X")), warnings.toString());
+
+            BufferedImage image = reader.read(0);
+            assertEquals(100, image.getWidth());
+            assertEquals(60, image.getHeight());
+            assertRGBEquals("Unexpected pixel at (50, 30)", 0x80808080, image.getRGB(50, 30), 8);
         }
         finally {
             reader.dispose();
