@@ -705,6 +705,62 @@ public class TIFFImageMetadataTest {
     }
 
     @Test
+    public void testStandardChromaColorMapAsSignedShort() {
+        // ColorMap is SHORT, but be lenient and accept SSHORT as well
+        Set<Entry> entries = new HashSet<>();
+        entries.add(new TIFFEntry(TIFF.TAG_PHOTOMETRIC_INTERPRETATION, TIFFBaseline.PHOTOMETRIC_PALETTE));
+        entries.add(new TIFFEntry(TIFF.TAG_COLOR_MAP, TIFF.TYPE_SSHORT, new short[] {0, -1, 0, -1, 0, -1}));
+
+        IIOMetadataNode chromaNode = new TIFFImageMetadata(entries).getStandardChromaNode();
+        assertNotNull(chromaNode);
+        assertEquals(1, chromaNode.getElementsByTagName("Palette").getLength());
+        assertEquals(2, chromaNode.getElementsByTagName("PaletteEntry").getLength());
+    }
+
+    @Test
+    public void testStandardChromaUnexpectedColorMapType() {
+        Set<Entry> entries = new HashSet<>();
+        entries.add(new TIFFEntry(TIFF.TAG_PHOTOMETRIC_INTERPRETATION, TIFFBaseline.PHOTOMETRIC_PALETTE));
+        entries.add(new TIFFEntry(TIFF.TAG_COLOR_MAP, TIFF.TYPE_ASCII, "abc"));
+
+        TIFFImageMetadata metadata = new TIFFImageMetadata(entries);
+
+        assertThrows(IllegalArgumentException.class, metadata::getStandardChromaNode);
+    }
+
+    @Test
+    public void testStandardDimensionUnexpectedResolutionType() {
+        Set<Entry> entries = new HashSet<>();
+        entries.add(new TIFFEntry(TIFF.TAG_X_RESOLUTION, TIFF.TYPE_ASCII, "abc"));
+        entries.add(new TIFFEntry(TIFF.TAG_Y_RESOLUTION, TIFF.TYPE_ASCII, "abc"));
+
+        TIFFImageMetadata metadata = new TIFFImageMetadata(entries);
+
+        assertThrows(IllegalArgumentException.class, metadata::getStandardDimensionNode);
+    }
+
+    @Test
+    public void testStandardDimensionUnexpectedPositionType() {
+        Set<Entry> entries = new HashSet<>();
+        entries.add(new TIFFEntry(TIFF.TAG_X_POSITION, TIFF.TYPE_ASCII, "abc"));
+        entries.add(new TIFFEntry(TIFF.TAG_Y_POSITION, TIFF.TYPE_ASCII, "abc"));
+
+        TIFFImageMetadata metadata = new TIFFImageMetadata(entries);
+
+        assertThrows(IllegalArgumentException.class, metadata::getStandardDimensionNode);
+    }
+
+    @Test
+    public void testStandardDimensionResolutionOnOneAxisOnly() {
+        Set<Entry> entries = new HashSet<>();
+        entries.add(new TIFFEntry(TIFF.TAG_X_RESOLUTION, new Rational(300)));
+
+        IIOMetadataNode dimensionNode = new TIFFImageMetadata(entries).getStandardDimensionNode();
+        assertNotNull(dimensionNode);
+        assertEquals(1, dimensionNode.getElementsByTagName("HorizontalPixelSize").getLength());
+    }
+
+    @Test
     public void testStandardDataBitsPerSampleFallbackDefault() {
         Set<Entry> entries = new HashSet<>();
         entries.add(new TIFFEntry(TIFF.TAG_PHOTOMETRIC_INTERPRETATION, TIFFBaseline.PHOTOMETRIC_BLACK_IS_ZERO));

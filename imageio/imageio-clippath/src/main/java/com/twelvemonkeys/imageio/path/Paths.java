@@ -39,6 +39,7 @@ import com.twelvemonkeys.imageio.metadata.jpeg.JPEGSegmentUtil;
 import com.twelvemonkeys.imageio.metadata.psd.PSD;
 import com.twelvemonkeys.imageio.metadata.psd.PSDReader;
 import com.twelvemonkeys.imageio.metadata.tiff.TIFF;
+import com.twelvemonkeys.imageio.metadata.tiff.TIFFEntry;
 import com.twelvemonkeys.imageio.metadata.tiff.TIFFReader;
 import com.twelvemonkeys.imageio.stream.ByteArrayImageInputStream;
 import com.twelvemonkeys.imageio.stream.SubImageInputStream;
@@ -152,7 +153,7 @@ public final class Paths {
             Entry photoshop = directory.getEntryById(TIFF.TAG_PHOTOSHOP);
 
             if (photoshop != null) {
-                return readPathFromPhotoshopResources(new ByteArrayImageInputStream((byte[]) photoshop.getValue()));
+                return readPathFromPhotoshopResources(new ByteArrayImageInputStream(TIFFEntry.getValueAs(photoshop, byte[].class)));
             }
         }
 

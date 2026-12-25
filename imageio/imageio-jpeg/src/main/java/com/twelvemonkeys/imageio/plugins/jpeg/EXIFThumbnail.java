@@ -36,6 +36,7 @@ import com.twelvemonkeys.imageio.metadata.Directory;
 import com.twelvemonkeys.imageio.metadata.Entry;
 import com.twelvemonkeys.imageio.metadata.jpeg.JPEG;
 import com.twelvemonkeys.imageio.metadata.tiff.TIFF;
+import com.twelvemonkeys.imageio.metadata.tiff.TIFFEntry;
 import com.twelvemonkeys.imageio.plugins.jpeg.ThumbnailReader.JPEGThumbnailReader;
 import com.twelvemonkeys.imageio.plugins.jpeg.ThumbnailReader.UncompressedThumbnailReader;
 
@@ -65,7 +66,7 @@ final class EXIFThumbnail {
 
             // Compression: 1 = no compression, 6 = JPEG compression (default)
             Entry compressionEntry = ifd1.getEntryById(TIFF.TAG_COMPRESSION);
-            int compression = compressionEntry == null ? 6 : ((Number) compressionEntry.getValue()).intValue();
+            int compression = compressionEntry == null ? 6 : TIFFEntry.getValueAsNumber(compressionEntry).intValue();
 
             switch (compression) {
                 case 1:
@@ -91,19 +92,19 @@ final class EXIFThumbnail {
             Entry photometricInterpretation = ifd1.getEntryById(TIFF.TAG_PHOTOMETRIC_INTERPRETATION);
 
             // Required
-            int w = ((Number) width.getValue()).intValue();
-            int h = ((Number) height.getValue()).intValue();
+            int w = TIFFEntry.getValueAsNumber(width).intValue();
+            int h = TIFFEntry.getValueAsNumber(height).intValue();
 
-            if (bitsPerSample != null && !Arrays.equals((int[]) bitsPerSample.getValue(), new int[] {8, 8, 8})) {
+            if (bitsPerSample != null && !Arrays.equals(TIFFEntry.getValueAs(bitsPerSample, int[].class), new int[] {8, 8, 8})) {
                 throw new IIOException("Unknown BitsPerSample value for uncompressed EXIF thumbnail (expected [8, 8, 8]): " + bitsPerSample.getValueAsString());
             }
 
-            if (samplesPerPixel != null && ((Number) samplesPerPixel.getValue()).intValue() != 3) {
+            if (samplesPerPixel != null && TIFFEntry.getValueAsNumber(samplesPerPixel).intValue() != 3) {
                 throw new IIOException("Unknown SamplesPerPixel value for uncompressed EXIF thumbnail (expected 3): " + samplesPerPixel.getValueAsString());
             }
 
-            int interpretation = photometricInterpretation != null ? ((Number) photometricInterpretation.getValue()).intValue() : 2;
-            long stripOffset = ((Number) stripOffEntry.getValue()).longValue();
+            int interpretation = photometricInterpretation != null ? TIFFEntry.getValueAsNumber(photometricInterpretation).intValue() : 2;
+            long stripOffset = TIFFEntry.getValueAsNumber(stripOffEntry).longValue();
 
             long thumbLength = (long) w * h * 3;
             if (w > 0 && h > 0 && stripOffset >= 0 && stripOffset + thumbLength <= stream.length()) {
@@ -139,8 +140,8 @@ final class EXIFThumbnail {
             Entry jpegLenEntry = ifd1.getEntryById(TIFF.TAG_JPEG_INTERCHANGE_FORMAT_LENGTH);
 
             // Test if Exif thumbnail is contained within the Exif segment (offset + length <= segment.length)
-            long jpegOffset = ((Number) jpegOffEntry.getValue()).longValue();
-            long jpegLength = jpegLenEntry != null ? ((Number) jpegLenEntry.getValue()).longValue() : -1;
+            long jpegOffset = TIFFEntry.getValueAsNumber(jpegOffEntry).longValue();
+            long jpegLength = jpegLenEntry != null ? TIFFEntry.getValueAsNumber(jpegLenEntry).longValue() : -1;
 
             if (jpegOffset >= 0 && jpegLength > 0 && jpegOffset + jpegLength <= exif.data.length) {
                 // Verify first bytes are FFD8

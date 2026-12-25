@@ -30,6 +30,7 @@
 
 package com.twelvemonkeys.imageio.plugins.jpeg;
 
+import com.twelvemonkeys.imageio.metadata.tiff.TIFF;
 import com.twelvemonkeys.imageio.util.ImageReaderAbstractTest;
 import com.twelvemonkeys.imageio.util.ImageTypeSpecifiers;
 import com.twelvemonkeys.lang.StringUtil;
@@ -642,6 +643,38 @@ public class JPEGImageReaderTest extends ImageReaderAbstractTest<JPEGImageReader
     }
 
     @Test
+    public void testGetExifOrientationWithUnexpectedValueType() throws IOException {
+        // Orientation written as ASCII instead of SHORT: reported, rather than cast to Number
+        InputStream input = createJPEGWithExifEntries(new int[][] {{TIFF.TAG_ORIENTATION, TIFF.TYPE_ASCII, 0}}, new int[0][]);
+
+        assertThrows(IllegalArgumentException.class, () -> getStandardImageOrientation(input));
+    }
+
+    @Test
+    public void testGetNumThumbnailsWithUnexpectedExifValueType() throws IOException {
+        // Thumbnail IFD entries written as ASCII instead of their expected numeric types
+        int[][][] thumbnailIFDs = {
+                {{TIFF.TAG_COMPRESSION, TIFF.TYPE_ASCII, 0}},
+                {{TIFF.TAG_IMAGE_WIDTH, TIFF.TYPE_ASCII, 0}, {TIFF.TAG_IMAGE_HEIGHT, TIFF.TYPE_SHORT, 2},
+                        {TIFF.TAG_COMPRESSION, TIFF.TYPE_SHORT, 1}, {TIFF.TAG_STRIP_OFFSETS, TIFF.TYPE_LONG, 100}},
+                {{TIFF.TAG_COMPRESSION, TIFF.TYPE_SHORT, 6}, {TIFF.TAG_JPEG_INTERCHANGE_FORMAT, TIFF.TYPE_ASCII, 0}}
+        };
+
+        for (int[][] thumbnailIFD : thumbnailIFDs) {
+            JPEGImageReader reader = createReader();
+
+            try (ImageInputStream stream = ImageIO.createImageInputStream(createJPEGWithExifEntries(new int[0][], thumbnailIFD))) {
+                reader.setInput(stream);
+
+                assertEquals(0, reader.getNumThumbnails(0));
+            }
+            finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    @Test
     public void testGetExifOrientationFromMetadataIgnoresThumbnailIFDPanasonic() throws IOException {
         // The pixel data is already in portrait, IFD0 has no Orientation, IFD1 has Orientation 6 (Rotate 90 CW)
         try (InputStream input = getClassLoaderResource("/jpeg/exif-orientation-ifd1-only-panasonic-dmc-fx3.jpg").openStream()) {
@@ -698,6 +731,35 @@ public class JPEGImageReaderTest extends ImageReaderAbstractTest<JPEGImageReader
         out.writeInt(0); // No more IFDs
         out.flush();
 
+        return wrapInJPEG(tiff);
+    }
+
+    // Creates a minimal JPEG with an Exif segment, holding the given entries ({tag, type, value}) in IFD0 and IFD1
+    private static ByteArrayInputStream createJPEGWithExifEntries(final int[][] ifd0Entries, final int[][] ifd1Entries) throws IOException {
+        ByteArrayOutputStream tiff = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(tiff); // Big endian
+
+        out.writeShort('M' << 8 | 'M');
+        out.writeShort(42);
+        out.writeInt(8); // IFD0 offset
+
+        out.writeShort(ifd0Entries.length);
+        for (int[] entry : ifd0Entries) {
+            writeEntry(out, entry);
+        }
+        out.writeInt(8 + 2 + 12 * ifd0Entries.length + 4); // IFD1 offset
+
+        out.writeShort(ifd1Entries.length);
+        for (int[] entry : ifd1Entries) {
+            writeEntry(out, entry);
+        }
+        out.writeInt(0); // No more IFDs
+        out.flush();
+
+        return wrapInJPEG(tiff);
+    }
+
+    private static ByteArrayInputStream wrapInJPEG(final ByteArrayOutputStream tiff) throws IOException {
         ByteArrayOutputStream image = new ByteArrayOutputStream();
         assertTrue(ImageIO.write(new BufferedImage(16, 8, BufferedImage.TYPE_3BYTE_BGR), "JPEG", image));
         byte[] imageData = image.toByteArray();
@@ -714,6 +776,20 @@ public class JPEGImageReaderTest extends ImageReaderAbstractTest<JPEGImageReader
         jpegOut.flush();
 
         return new ByteArrayInputStream(jpeg.toByteArray());
+    }
+
+    private static void writeEntry(final DataOutputStream out, final int[] entry) throws IOException {
+        out.writeShort(entry[0]); // Tag
+        out.writeShort(entry[1]); // Type
+        out.writeInt(1);          // Count
+
+        if (entry[1] == TIFF.TYPE_SHORT) {
+            out.writeShort(entry[2]);
+            out.writeShort(0);    // Padding
+        }
+        else {
+            out.writeInt(entry[2]);
+        }
     }
 
     private static void writeOrientationEntry(final DataOutputStream out, final int orientation) throws IOException {

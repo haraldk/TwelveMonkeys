@@ -35,6 +35,7 @@ import com.twelvemonkeys.imageio.metadata.Entry;
 import com.twelvemonkeys.imageio.metadata.exif.EXIF;
 import com.twelvemonkeys.lang.Validate;
 
+import javax.imageio.IIOException;
 import java.lang.reflect.Array;
 
 /**
@@ -321,6 +322,64 @@ public final class TIFFEntry extends AbstractEntry {
     @Override
     public String getTypeName() {
         return TIFF.TYPE_NAMES[type];
+    }
+
+    /**
+     * Returns the value of the given entry as a {@code Number}.
+     * <p>
+     * No particular TIFF type is required, any of the numeric types will do. This allows for the
+     * leniency needed for tags where the TIFF spec allows more than one type, like {@code SHORT}
+     * or {@code LONG}.
+     * </p>
+     *
+     * @param entry the entry to read the value of.
+     * @return the value of {@code entry}, as a {@code Number}.
+     *
+     * @throws IIOException if the value of {@code entry} is not a number.
+     * @throws IllegalArgumentException if {@code entry} is {@code null}.
+     */
+    public static Number getValueAsNumber(final Entry entry) throws IIOException {
+        return getValueAs(entry, Number.class);
+    }
+
+    /**
+     * Returns the value of the given entry as the given type.
+     * <p>
+     * The value of an entry is the value that was read, which, for a malformed file, is not
+     * necessarily the type the tag is supposed to have. Use this method rather than casting, to
+     * report such a mismatch as an {@code IIOException} instead of a {@code ClassCastException}.
+     * </p>
+     *
+     * @param entry the entry to read the value of.
+     * @param type the type to read the value as.
+     * @return the value of {@code entry}, as {@code type}.
+     *
+     * @throws IIOException if the value of {@code entry} is not of the given type.
+     * @throws IllegalArgumentException if {@code entry} or {@code type} is {@code null}.
+     */
+    public static <T> T getValueAs(final Entry entry, final Class<T> type) throws IIOException {
+        Validate.notNull(entry, "entry");
+        Validate.notNull(type, "type");
+
+        Object value = entry.getValue();
+
+        if (value instanceof Exception) {
+            // The reader stores the exception as the value for entries it could not read
+            throw new IIOException(String.format("Could not read %s value: %s", fieldNameOrId(entry), value), (Exception) value);
+        }
+
+        if (!type.isInstance(value)) {
+            throw new IIOException(String.format("Unsupported %s type: %s (%s)",
+                    fieldNameOrId(entry), entry.getTypeName(), value != null ? value.getClass() : null));
+        }
+
+        return type.cast(value);
+    }
+
+    private static Object fieldNameOrId(final Entry entry) {
+        String fieldName = entry.getFieldName();
+
+        return fieldName != null ? fieldName : entry.getIdentifier();
     }
 
     static short getType(final Entry entry) {
