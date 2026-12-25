@@ -770,6 +770,36 @@ public class TIFFImageReaderTest extends ImageReaderAbstractTest<TIFFImageReader
     }
 
     @Test
+    public void testReadAlternativeTagValueType() throws IOException {
+        // The spec allows both SHORT and LONG for several of these tags, so don't require one or the other
+        TIFFImageReader reader = createReader();
+
+        int[] shortTags = {
+                TIFF.TAG_IMAGE_WIDTH, TIFF.TAG_IMAGE_HEIGHT, TIFF.TAG_BITS_PER_SAMPLE, TIFF.TAG_COMPRESSION,
+                TIFF.TAG_PHOTOMETRIC_INTERPRETATION, TIFF.TAG_SAMPLES_PER_PIXEL, TIFF.TAG_ROWS_PER_STRIP
+        };
+
+        for (int tag : shortTags) {
+            assertReadsAsGray4x2(reader, retypeEntry(createSingleStripTIFF(2), tag, TIFF.TYPE_LONG), tag);
+        }
+
+        for (int tag : new int[] {TIFF.TAG_STRIP_OFFSETS, TIFF.TAG_STRIP_BYTE_COUNTS}) {
+            assertReadsAsGray4x2(reader, retypeEntry(createSingleStripTIFF(2), tag, TIFF.TYPE_SHORT), tag);
+        }
+    }
+
+    private static void assertReadsAsGray4x2(final TIFFImageReader reader, final byte[] tiff, final int tag) throws IOException {
+        try (ImageInputStream stream = new ByteArrayImageInputStream(tiff)) {
+            reader.setInput(stream);
+
+            BufferedImage image = reader.read(0);
+
+            assertEquals(4, image.getWidth(), "Tag " + tag);
+            assertEquals(2, image.getHeight(), "Tag " + tag);
+        }
+    }
+
+    @Test
     public void testReadTagValueBeyondEOF() throws IOException {
         // The metadata reader stores an EOFException as the value of entries it could not read
         TIFFImageReader reader = createReader();
@@ -846,15 +876,29 @@ public class TIFFImageReaderTest extends ImageReaderAbstractTest<TIFFImageReader
 
     // Rewrites the entry for the given tag as ASCII, leaving the rest of the IFD intact
     private static byte[] asAsciiEntry(byte[] tiff, int tag) {
+        int offset = entryOffset(tiff, tag);
+        ByteBuffer buffer = ByteBuffer.wrap(tiff).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putShort(offset + 2, TIFF.TYPE_ASCII).putInt(offset + 4, 4).putInt(offset + 8, 0x00636261); // "abc"
+
+        return tiff;
+    }
+
+    // Rewrites the type of the entry for the given tag, leaving count and value intact.
+    // NOTE: Only valid for little endian values that fit in the smaller of the two types.
+    private static byte[] retypeEntry(byte[] tiff, int tag, short type) {
+        ByteBuffer.wrap(tiff).order(ByteOrder.LITTLE_ENDIAN).putShort(entryOffset(tiff, tag) + 2, type);
+
+        return tiff;
+    }
+
+    private static int entryOffset(byte[] tiff, int tag) {
         ByteBuffer buffer = ByteBuffer.wrap(tiff).order(ByteOrder.LITTLE_ENDIAN);
 
         for (int i = 0, entryCount = buffer.getShort(8) & 0xffff; i < entryCount; i++) {
             int offset = 10 + i * 12;
 
             if ((buffer.getShort(offset) & 0xffff) == tag) {
-                buffer.putShort(offset + 2, TIFF.TYPE_ASCII).putInt(offset + 4, 4).putInt(offset + 8, 0x00636261); // "abc"
-
-                return tiff;
+                return offset;
             }
         }
 

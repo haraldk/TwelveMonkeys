@@ -427,8 +427,8 @@ public final class TIFFImageMetadata extends AbstractMetadata {
 
         Entry colorMapTag = ifd.getEntryById(TIFF.TAG_COLOR_MAP);
 
-        if (colorMapTag != null && colorMapTag.getValue() instanceof int[]) {
-            int[] colorMapValues = (int[]) colorMapTag.getValue();
+        if (colorMapTag != null) {
+            int[] colorMapValues = getValueAsIntArray(colorMapTag);
 
             IIOMetadataNode palette = new IIOMetadataNode("Palette");
             chroma.appendChild(palette);
@@ -687,9 +687,34 @@ public final class TIFFImageMetadata extends AbstractMetadata {
         throw new IllegalArgumentException("Unsupported type: " + entry);
     }
 
-    private static double getResolutionValue(final Entry entry) {
-        // Default resolution is 72 DPI, also used for values we can't interpret
-        return entry != null && entry.getValue() instanceof Number ? ((Number) entry.getValue()).doubleValue() : 72.0;
+    private static int[] getValueAsIntArray(final Entry entry) {
+        Object value = entry.getValue();
+
+        if (value instanceof int[]) {
+            return (int[]) value;
+        }
+        else if (value instanceof short[]) {
+            short[] shorts = (short[]) value;
+            int[] values = new int[shorts.length];
+
+            for (int i = 0; i < shorts.length; i++) {
+                values[i] = shorts[i] & 0xffff;
+            }
+
+            return values;
+        }
+
+        throw new IllegalArgumentException("Unsupported type: " + entry);
+    }
+
+    private static double getValueAsDouble(final Entry entry) {
+        Object value = entry.getValue();
+
+        if (value instanceof Number) {
+            return ((Number) value).doubleValue();
+        }
+
+        throw new IllegalArgumentException("Unsupported type: " + entry);
     }
 
     // TODO: Candidate superclass method!
@@ -714,8 +739,8 @@ public final class TIFFImageMetadata extends AbstractMetadata {
         // PixelAspectRatio
         Entry xResTag = ifd.getEntryById(TIFF.TAG_X_RESOLUTION);
         Entry yResTag = ifd.getEntryById(TIFF.TAG_Y_RESOLUTION);
-        double xSizeValue = 1 / getResolutionValue(xResTag);
-        double ySizeValue = 1 / getResolutionValue(yResTag);
+        double xSizeValue = 1 / (xResTag == null ? 72.0 : getValueAsDouble(xResTag));
+        double ySizeValue = 1 / (yResTag == null ? 72.0 : getValueAsDouble(yResTag));
 
         IIOMetadataNode pixelAspectRatio = new IIOMetadataNode("PixelAspectRatio");
         dimension.appendChild(pixelAspectRatio);
@@ -783,10 +808,9 @@ public final class TIFFImageMetadata extends AbstractMetadata {
             Entry xPosTag = ifd.getEntryById(TIFF.TAG_X_POSITION);
             Entry yPosTag = ifd.getEntryById(TIFF.TAG_Y_POSITION);
 
-            if (xPosTag != null && xPosTag.getValue() instanceof Number
-                    && yPosTag != null && yPosTag.getValue() instanceof Number) {
-                double xPosValue = ((Number) xPosTag.getValue()).doubleValue();
-                double yPosValue = ((Number) yPosTag.getValue()).doubleValue();
+            if (xPosTag != null && yPosTag != null) {
+                double xPosValue = getValueAsDouble(xPosTag);
+                double yPosValue = getValueAsDouble(yPosTag);
 
                 IIOMetadataNode horizontalPosition = new IIOMetadataNode("HorizontalPosition");
                 dimension.appendChild(horizontalPosition);

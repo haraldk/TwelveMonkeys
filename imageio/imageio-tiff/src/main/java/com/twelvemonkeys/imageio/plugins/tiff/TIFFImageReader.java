@@ -46,6 +46,7 @@ import com.twelvemonkeys.imageio.metadata.psd.PSDReader;
 import com.twelvemonkeys.imageio.metadata.tiff.Half;
 import com.twelvemonkeys.imageio.metadata.tiff.Rational;
 import com.twelvemonkeys.imageio.metadata.tiff.TIFF;
+import com.twelvemonkeys.imageio.metadata.tiff.TIFFEntry;
 import com.twelvemonkeys.imageio.metadata.tiff.TIFFReader;
 import com.twelvemonkeys.imageio.metadata.xmp.XMPReader;
 import com.twelvemonkeys.imageio.stream.ByteArrayImageInputStream;
@@ -416,18 +417,7 @@ public final class TIFFImageReader extends ImageReaderBase {
             throw new IIOException("Missing TIFF tag: " + (tagName != null ? tagName : tag));
         }
 
-        return getValueAs(entry, Number.class, tagName);
-    }
-
-    private static <T> T getValueAs(final Entry entry, final Class<T> type, final String tagName) throws IIOException {
-        Object value = entry.getValue();
-
-        if (!type.isInstance(value)) {
-            throw new IIOException(String.format("Unsupported %s type: %s (%s)",
-                    tagName != null ? tagName : entry.getFieldName(), entry.getTypeName(), value != null ? value.getClass() : null));
-        }
-
-        return type.cast(value);
+        return TIFFEntry.getValueAsNumber(entry);
     }
 
     private long getValueAsLongWithDefault(final int tag, final String tagName, final Long defaultValue) throws IIOException {
@@ -647,7 +637,7 @@ public final class TIFFImageReader extends ImageReaderBase {
                     throw new IIOException("Missing ColorMap for Palette TIFF");
                 }
 
-                IndexColorModel icm = createIndexColorModel(bitsPerSample, dataType, getValueAs(colorMap, int[].class, "ColorMap"));
+                IndexColorModel icm = createIndexColorModel(bitsPerSample, dataType, TIFFEntry.getValueAs(colorMap, int[].class));
 
                 if (extraSamples != null) {
                     return ImageTypeSpecifiers.createDiscreteExtraSamplesIndexedFromIndexColorModel(icm, extraSamples.length, hasAlpha);
@@ -1238,7 +1228,7 @@ public final class TIFFImageReader extends ImageReaderBase {
                 // JPEG_TABLES should be a full JPEG 'abbreviated table specification', containing:
                 // SOI, DQT, DHT, (optional markers that we ignore)..., EOI
                 Entry tablesEntry = currentIFD.getEntryById(TIFF.TAG_JPEG_TABLES);
-                byte[] tablesValue = tablesEntry != null ? getValueAs(tablesEntry, byte[].class, "JPEGTables") : null;
+                byte[] tablesValue = tablesEntry != null ? TIFFEntry.getValueAs(tablesEntry, byte[].class) : null;
                 if (tablesValue != null) {
                     // Whatever values I pass the reader as the read param, it never gets the same quality as if
                     // I just invoke jpegReader.getStreamMetadata(), so we'll do that...
@@ -2628,7 +2618,7 @@ public final class TIFFImageReader extends ImageReaderBase {
 
         if (entry.valueCount() == 1) {
             // For single entries, this will be a boxed type
-            value = new long[] {getValueAs(entry, Number.class, tagName).longValue()};
+            value = new long[] {TIFFEntry.getValueAsNumber(entry).longValue()};
         }
         else if (entry.getValue() instanceof short[]) {
             short[] shorts = (short[]) entry.getValue();
@@ -2679,7 +2669,7 @@ public final class TIFFImageReader extends ImageReaderBase {
 
         if (entry.valueCount() == 1) {
             // For single entries, this will be a boxed type
-            value = new double[] {getValueAs(entry, Number.class, tagName).doubleValue()};
+            value = new double[] {TIFFEntry.getValueAsNumber(entry).doubleValue()};
         }
         else if (entry.getValue() instanceof float[]) {
             float[] floats = (float[]) entry.getValue();
@@ -2711,14 +2701,11 @@ public final class TIFFImageReader extends ImageReaderBase {
         Entry entry = currentIFD.getEntryById(TIFF.TAG_ICC_PROFILE);
 
         if (entry != null) {
-            if (!(entry.getValue() instanceof byte[])) {
-                processWarningOccurred("Ignoring ICC profile with unexpected type: " + entry.getTypeName());
-
-                return null;
-            }
-
             try {
-                return ColorProfiles.createProfile((byte[]) entry.getValue());
+                return ColorProfiles.createProfile(TIFFEntry.getValueAs(entry, byte[].class));
+            }
+            catch (IIOException e) {
+                processWarningOccurred("Ignoring ICC profile that could not be read: " + e.getMessage());
             }
             catch (CMMException | IllegalArgumentException e) {
                 processWarningOccurred("Ignoring broken/incompatible ICC profile: " + e.getMessage());

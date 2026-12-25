@@ -483,14 +483,24 @@ class JPEGImage10Metadata extends AbstractMetadata {
         return dimension;
     }
 
+    private static int getValueAsInt(final Entry entry) {
+        Object value = entry.getValue();
+
+        if (value instanceof Number) {
+            return ((Number) value).intValue();
+        }
+
+        throw new IllegalArgumentException("Unsupported type: " + entry);
+    }
+
     private String getExifOrientation(final CompoundDirectory exif) {
         if (exif != null && exif.directoryCount() > 0) {
             // IFD0 describes the main image
             Directory ifd0 = exif.getDirectory(0);
             Entry orientationEntry = ifd0.getEntryById(TIFF.TAG_ORIENTATION);
 
-            if (orientationEntry != null && orientationEntry.getValue() instanceof Number) {
-                switch (((Number) orientationEntry.getValue()).intValue()) {
+            if (orientationEntry != null) {
+                switch (getValueAsInt(orientationEntry)) {
                     case 2:
                         return "FlipH";
                     case 3:

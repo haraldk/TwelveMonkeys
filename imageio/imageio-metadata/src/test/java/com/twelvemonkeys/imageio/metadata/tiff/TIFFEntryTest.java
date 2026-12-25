@@ -35,6 +35,11 @@ import com.twelvemonkeys.imageio.metadata.EntryAbstractTest;
 
 import org.junit.jupiter.api.Test;
 
+import javax.imageio.IIOException;
+import java.io.EOFException;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -58,6 +63,46 @@ public class TIFFEntryTest extends EntryAbstractTest {
     public void testCreateEXIFEntryIllegalType() {
         assertThrows(IllegalArgumentException.class, () -> createEXIFEntry(0, null, -1));
     }
-    
-    // TODO: TIFF/EXIF specific tests
+
+    @Test
+    public void testGetValueAsNumber() throws IIOException {
+        // Any of the numeric types will do, the spec allows more than one type for many tags
+        assertEquals(42, TIFFEntry.getValueAsNumber(createEXIFEntry(TIFF.TAG_IMAGE_WIDTH, 42, TIFF.TYPE_SHORT)).intValue());
+        assertEquals(42, TIFFEntry.getValueAsNumber(createEXIFEntry(TIFF.TAG_IMAGE_WIDTH, 42L, TIFF.TYPE_LONG)).intValue());
+        assertEquals(42, TIFFEntry.getValueAsNumber(createEXIFEntry(TIFF.TAG_X_RESOLUTION, new Rational(42), TIFF.TYPE_RATIONAL)).intValue());
+    }
+
+    @Test
+    public void testGetValueAsNumberUnexpectedType() {
+        Entry entry = createEXIFEntry(TIFF.TAG_IMAGE_WIDTH, "42", TIFF.TYPE_ASCII);
+
+        IIOException exception = assertThrows(IIOException.class, () -> TIFFEntry.getValueAsNumber(entry));
+        assertEquals("Unsupported ImageWidth type: ASCII (class java.lang.String)", exception.getMessage());
+    }
+
+    @Test
+    public void testGetValueAs() throws IIOException {
+        byte[] value = {1, 2, 3};
+
+        assertSame(value, TIFFEntry.getValueAs(createEXIFEntry(TIFF.TAG_ICC_PROFILE, value, TIFF.TYPE_UNDEFINED), byte[].class));
+    }
+
+    @Test
+    public void testGetValueAsUnexpectedType() {
+        Entry entry = createEXIFEntry(TIFF.TAG_ICC_PROFILE, new int[] {1, 2, 3}, TIFF.TYPE_SHORT);
+
+        IIOException exception = assertThrows(IIOException.class, () -> TIFFEntry.getValueAs(entry, byte[].class));
+        assertEquals("Unsupported ICCProfile type: SHORT (class [I)", exception.getMessage());
+    }
+
+    @Test
+    public void testGetValueAsUnreadableValue() {
+        // The reader stores the exception as the value for entries pointing outside the stream
+        Entry entry = createEXIFEntry(TIFF.TAG_IMAGE_WIDTH, new EOFException("Bad offset"), TIFF.TYPE_LONG);
+
+        IIOException exception = assertThrows(IIOException.class, () -> TIFFEntry.getValueAsNumber(entry));
+        assertEquals(EOFException.class, exception.getCause().getClass());
+    }
+
+    // TODO: More TIFF/EXIF specific tests
 }

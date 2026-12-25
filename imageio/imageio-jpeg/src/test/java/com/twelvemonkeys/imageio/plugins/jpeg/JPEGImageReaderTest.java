@@ -644,8 +644,10 @@ public class JPEGImageReaderTest extends ImageReaderAbstractTest<JPEGImageReader
 
     @Test
     public void testGetExifOrientationWithUnexpectedValueType() throws IOException {
-        // Orientation written as ASCII instead of SHORT
-        assertEquals("Normal", getStandardImageOrientation(createJPEGWithExifEntries(new int[][] {{TIFF.TAG_ORIENTATION, TIFF.TYPE_ASCII, 0}}, new int[0][])));
+        // Orientation written as ASCII instead of SHORT: reported, rather than cast to Number
+        InputStream input = createJPEGWithExifEntries(new int[][] {{TIFF.TAG_ORIENTATION, TIFF.TYPE_ASCII, 0}}, new int[0][]);
+
+        assertThrows(IllegalArgumentException.class, () -> getStandardImageOrientation(input));
     }
 
     @Test
