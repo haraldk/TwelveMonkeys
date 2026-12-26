@@ -175,7 +175,7 @@ public final class ICOImageWriter extends DIBImageWriter {
             // ICO needs height to include height of mask, even if mask isn't written
             writeDIBHeader(DIB.BITMAP_INFO_HEADER_SIZE, img.getWidth(), img.getHeight() * 2,
                     false, img.getColorModel().getPixelSize(), DIB.COMPRESSION_RGB);
-            writeUncompressed(false, (BufferedImage) img, img.getWidth(), img.getHeight());
+            writeUncompressed(false, (BufferedImage) img, img.getHeight(), img.getWidth());
             // TODO: Write mask
             imageOutput.write(new byte[((width * height + 31) / 32) * 4]);
 //            writeUncompressed(false, new BufferedImage(width, height, BufferedImage.TYPE_BYTE_BINARY), img.getWidth(), img.getHeight());
