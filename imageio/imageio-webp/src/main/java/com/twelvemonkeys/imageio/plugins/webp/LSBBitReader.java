@@ -56,6 +56,17 @@ public final class LSBBitReader {
      */
     private long buffer;
 
+    /**
+     * Number of unread bits in {@code buffer}, starting at {@code bitOffset}, that are backed by
+     * bytes read from the input. Bits above those are padding, and may only be peeked at.
+     */
+    private int bitsLeft;
+
+    /**
+     * {@code true} when the input has no more bytes to buffer.
+     */
+    private boolean endOfStream;
+
     public LSBBitReader(ImageInputStream imageInput) {
         this.imageInput = notNull(imageInput);
     }
@@ -68,6 +79,7 @@ public final class LSBBitReader {
      *
      * @param bits the number of bits to read
      * @return a signed long built from the requested bits (truncated to the low 64 bits)
+     * @throws EOFException if there are fewer than {@code bits} bits left in the input
      * @throws IOException if an I/O error occurs
      * @see LSBBitReader#peekBits
      */
@@ -80,6 +92,7 @@ public final class LSBBitReader {
      * Does not advance the bitOffset or the underlying input stream.
      * As only 56 bits are buffered (in the worst case) peeking more is not possible without advancing the reader and
      * as such disallowed.
+     * Bits past the end of the input read as 0.
      *
      * @param bits the number of bits to peek (max 56)
      * @return a signed long built from the requested bits
@@ -105,8 +118,18 @@ public final class LSBBitReader {
 
             long ret = (buffer >>> bitOffset) & ((1L << bits) - 1);
 
+            if (bits > bitsLeft) {
+                if (!peek) {
+                    throw new EOFException(String.format("Attempted read past end of stream, %d bits requested, %d left", bits, bitsLeft));
+                }
+
+                // Pad with 0 bits past the end, the buffer holds already consumed bits there
+                ret &= (1L << bitsLeft) - 1;
+            }
+
             if (!peek) {
                 bitOffset += bits;
+                bitsLeft -= bits;
 
                 if (bitOffset >= 8) {
                     refillBuffer();
@@ -123,16 +146,30 @@ public final class LSBBitReader {
     }
 
     private void refillBuffer() throws IOException {
+        if (endOfStream) {
+            return;
+        }
+
         // Set to stream position consistent with buffered bytes
-        imageInput.readLong(); // Don't replace with skipBytes(8) or seek(+8), this will invalidate stream buffer... TODO: Fix streams to cope...
+        try {
+            imageInput.readLong(); // Don't replace with skipBytes(8) or seek(+8), this will invalidate stream buffer... TODO: Fix streams to cope...
+        }
+        catch (EOFException e) {
+            // Fewer than 8 bytes buffered, so there is nothing left to read
+            endOfStream = true;
+            imageInput.seek(streamPosition);
+            return;
+        }
 
         for (; bitOffset >= 8; bitOffset -= 8) {
             try {
                 byte b = imageInput.readByte();
                 buffer = ((long) b << 56) | buffer >>> 8;
                 streamPosition++;
+                bitsLeft += 8;
             }
             catch (EOFException e) {
+                endOfStream = true;
                 imageInput.seek(streamPosition);
                 return;
             }
@@ -150,16 +187,28 @@ public final class LSBBitReader {
         try {
             buffer = imageInput.readLong();
             bitOffset = 0;
+            bitsLeft = 64;
+            endOfStream = false;
             streamPosition = inputStreamPosition;
             imageInput.seek(inputStreamPosition);
         }
         catch (EOFException e) {
-            // Retry byte by byte
-            streamPosition = inputStreamPosition - 8;
-            bitOffset = 64;
-            refillBuffer();
-        }
+            // Fewer than 8 bytes left, buffer the remaining bytes one by one
+            imageInput.seek(inputStreamPosition);
 
+            buffer = 0;
+            bitOffset = 64;
+            bitsLeft = 0;
+            endOfStream = true;
+            streamPosition = inputStreamPosition;
+
+            for (int read; bitOffset >= 8 && (read = imageInput.read()) >= 0; bitOffset -= 8) {
+                buffer = ((long) (byte) read << 56) | buffer >>> 8;
+                bitsLeft += 8;
+            }
+
+            imageInput.seek(inputStreamPosition);
+        }
     }
 
     // Left for backwards compatibility / Compatibility with ImageInputStream interface

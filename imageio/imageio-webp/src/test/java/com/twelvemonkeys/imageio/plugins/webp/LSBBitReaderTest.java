@@ -3,6 +3,7 @@ package com.twelvemonkeys.imageio.plugins.webp;
 import com.twelvemonkeys.imageio.stream.ByteArrayImageInputStream;
 
 import javax.imageio.stream.ImageInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteOrder;
 
@@ -20,8 +21,7 @@ public class LSBBitReaderTest {
     @Test
     public void testReadBit() throws IOException {
         final LSBBitReader bitReader = createBitReader(new byte[] {
-                0b00010010, 0b00100001, 0b00001000, 0b00000100,
-                /*TODO: Remove these, should not be needed... */ 0, 0, 0, 0
+                0b00010010, 0b00100001, 0b00001000, 0b00000100
         });
 
         assertEquals(0, bitReader.readBit());
@@ -64,12 +64,7 @@ public class LSBBitReaderTest {
         assertEquals(0, bitReader.readBit());
         assertEquals(0, bitReader.readBit());
 
-//         assertThrows(EOFException.class, new ThrowingRunnable() {
-//             @Override
-//             public void run() throws Throwable {
-//                 bitReader.readBits(1);
-//             }
-//         });
+        assertThrows(EOFException.class, () -> bitReader.readBits(1));
     }
 
     @Test
@@ -97,12 +92,7 @@ public class LSBBitReaderTest {
         assertEquals(8192, bitReader.readBits(14));
         assertEquals(16384, bitReader.readBits(15));
 
-//         assertThrows(EOFException.class, new ThrowingRunnable() {
-//             @Override
-//             public void run() throws Throwable {
-//                 bitReader.readBits(1);
-//             }
-//         });
+        assertThrows(EOFException.class, () -> bitReader.readBits(1));
     }
 
     @Test
@@ -164,12 +154,7 @@ public class LSBBitReaderTest {
         assertEquals(16384, bitReader.peekBits(15));
         assertEquals(16384, bitReader.readBits(15));
 
-//         assertThrows(EOFException.class, new ThrowingRunnable() {
-//             @Override
-//             public void run() throws Throwable {
-//                 bitReader.readBits(1);
-//             }
-//         });
+        assertThrows(EOFException.class, () -> bitReader.readBits(1));
     }
 
     @Test
@@ -248,12 +233,31 @@ public class LSBBitReaderTest {
         assertEquals(16384, bitReader.peekBits(15));
         assertEquals(16384, bitReader.readBits(15));
 
-//         assertThrows(EOFException.class, new ThrowingRunnable() {
-//             @Override
-//             public void run() throws Throwable {
-//                 bitReader.readBits(1);
-//             }
-//         });
+        assertThrows(EOFException.class, () -> bitReader.readBits(1));
+    }
+
+    @Test
+    public void testReadBitsSingleByte() throws IOException {
+        final LSBBitReader bitReader = createBitReader(new byte[] {0b00000011});
+
+        assertEquals(3, bitReader.readBits(2));
+        assertEquals(0, bitReader.readBits(6));
+
+        assertThrows(EOFException.class, () -> bitReader.readBits(1));
+    }
+
+    @Test
+    public void testPeekBitsPastEnd() throws IOException {
+        final LSBBitReader bitReader = createBitReader(new byte[] {(byte) 0b11111111, 0b00000011});
+
+        assertEquals(0b1111111111, bitReader.readBits(10));
+
+        // Only 6 bits left, the rest reads as 0
+        assertEquals(0, bitReader.peekBits(8));
+        assertEquals(0, bitReader.peekBits(56));
+        assertEquals(0, bitReader.readBits(6));
+
+        assertThrows(EOFException.class, () -> bitReader.readBits(1));
     }
 
     private static LSBBitReader createBitReader(final byte[] data) {
