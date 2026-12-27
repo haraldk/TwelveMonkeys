@@ -89,11 +89,15 @@ public final class RasterUtils {
 
                 int w = raster.getWidth();
                 int h = raster.getHeight();
-                int size = buffer.getSize();
+                int scanlineStride = ((SinglePixelPackedSampleModel) sampleModel).getScanlineStride();
+
+                // The raster may be a sub raster, sharing the buffer of a larger raster
+                final int firstPixel = (raster.getMinY() - raster.getSampleModelTranslateY()) * scanlineStride
+                        + raster.getMinX() - raster.getSampleModelTranslateX();
 
                 return new WritableRaster(
-                        new PixelInterleavedSampleModel(DataBuffer.TYPE_BYTE, w, h, bands, w * bands, createBandOffsets((SinglePixelPackedSampleModel) sampleModel)),
-                        new DataBuffer(DataBuffer.TYPE_BYTE, size * bands) {
+                        new PixelInterleavedSampleModel(DataBuffer.TYPE_BYTE, w, h, bands, scanlineStride * bands, createBandOffsets((SinglePixelPackedSampleModel) sampleModel)),
+                        new DataBuffer(DataBuffer.TYPE_BYTE, (buffer.getSize() - firstPixel) * bands) {
                             final int[] MASKS = {
                                     0xffffff00,
                                     0xffff00ff,
@@ -103,7 +107,7 @@ public final class RasterUtils {
 
                             @Override
                             public int getElem(int bank, int i) {
-                                int index = i / bands;
+                                int index = firstPixel + i / bands;
                                 int shift = (i % bands) * 8;
 
                                 return (buffer.getElem(index) >>> shift) & 0xff;
@@ -111,7 +115,7 @@ public final class RasterUtils {
 
                             @Override
                             public void setElem(int bank, int i, int val) {
-                                int index = i / bands;
+                                int index = firstPixel + i / bands;
                                 int element = i % bands;
                                 int shift = element * 8;
 
