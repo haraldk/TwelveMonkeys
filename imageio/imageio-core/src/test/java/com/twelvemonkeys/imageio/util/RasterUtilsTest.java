@@ -161,6 +161,73 @@ public class RasterUtilsTest {
         assertImageRasterEquals(image, raster);
     }
 
+    @Test
+    public void testAsByteRasterSubimage() {
+        for (int type : new int[] {BufferedImage.TYPE_INT_RGB, BufferedImage.TYPE_INT_ARGB, BufferedImage.TYPE_INT_BGR}) {
+            BufferedImage image = createRandomImage(40, 30, type);
+
+            assertSamplesEquals(image.getSubimage(0, 0, 20, 15).getRaster());
+            assertSamplesEquals(image.getSubimage(10, 5, 20, 15).getRaster());
+            assertSamplesEquals(image.getSubimage(20, 15, 20, 15).getRaster());
+
+            // Child raster that keeps the coordinates of the parent
+            assertSamplesEquals(image.getRaster().createWritableChild(10, 5, 20, 15, 10, 5, null));
+        }
+    }
+
+    @Test
+    public void testAsByteRasterWritableSubimage() {
+        Rectangle[] regions = {new Rectangle(0, 0, 20, 15), new Rectangle(10, 5, 20, 15), new Rectangle(20, 15, 20, 15)};
+
+        for (int type : new int[] {BufferedImage.TYPE_INT_RGB, BufferedImage.TYPE_INT_ARGB, BufferedImage.TYPE_INT_BGR}) {
+            for (Rectangle region : regions) {
+                BufferedImage image = createRandomImage(40, 30, type);
+                int[] original = image.getRGB(0, 0, 40, 30, null, 0, 40);
+
+                BufferedImage subimage = image.getSubimage(region.x, region.y, region.width, region.height);
+                assertImageRasterEquals(subimage, RasterUtils.asByteRaster(subimage.getRaster()));
+
+                // Everything outside the subimage should be left as is
+                for (int y = 0; y < image.getHeight(); y++) {
+                    for (int x = 0; x < image.getWidth(); x++) {
+                        if (!region.contains(x, y)) {
+                            assertEquals(original[y * 40 + x], image.getRGB(x, y), "type " + type + ", " + region + ": " + x + ", " + y);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static BufferedImage createRandomImage(int width, int height, int type) {
+        BufferedImage image = new BufferedImage(width, height, type);
+        Random rng = new Random(27365481723L);
+
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                image.setRGB(x, y, rng.nextInt());
+            }
+        }
+
+        return image;
+    }
+
+    private static void assertSamplesEquals(WritableRaster expected) {
+        Raster raster = RasterUtils.asByteRaster((Raster) expected);
+
+        assertEquals(DataBuffer.TYPE_BYTE, raster.getTransferType());
+        assertEquals(new Rectangle(expected.getWidth(), expected.getHeight()), raster.getBounds());
+        assertEquals(expected.getNumBands(), raster.getNumBands());
+
+        for (int y = 0; y < raster.getHeight(); y++) {
+            for (int x = 0; x < raster.getWidth(); x++) {
+                for (int b = 0; b < raster.getNumBands(); b++) {
+                    assertEquals(expected.getSample(expected.getMinX() + x, expected.getMinY() + y, b), raster.getSample(x, y, b), x + ", " + y + ", " + b);
+                }
+            }
+        }
+    }
+
     private static void assertImageRasterEquals(BufferedImage image, WritableRaster raster) {
         // NOTE: This is NOT necessarily how the values are stored in the data buffer
         int[] argbOffs = new int[] {16, 8, 0, 24};

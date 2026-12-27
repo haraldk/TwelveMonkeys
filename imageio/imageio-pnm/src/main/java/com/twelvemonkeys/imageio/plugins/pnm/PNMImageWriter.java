@@ -96,16 +96,13 @@ public final class PNMImageWriter extends ImageWriterBase {
         Raster tile = image.hasRaster() ? image.getRaster() : image.getRenderedImage().getTile(0, 0);
         tile = tile.getTransferType() == DataBuffer.TYPE_INT ? RasterUtils.asByteRaster(tile) : tile;
 
-        SampleModel sampleModel = tile.getSampleModel();
-        DataBuffer dataBuffer = tile.getDataBuffer();
-
         int tileWidth = tile.getWidth();
         int tileHeight = tile.getHeight();
 
-        final int transferType = sampleModel.getTransferType();
+        final int transferType = tile.getTransferType();
         Object data = null;
         for (int y = 0; y < tileHeight; y++) {
-            data = sampleModel.getDataElements(0, y, tileWidth, 1, data, dataBuffer);
+            data = tile.getDataElements(tile.getMinX(), tile.getMinY() + y, tileWidth, 1, data);
             // TODO: Support other (short, float) data types
             if (transferType == DataBuffer.TYPE_BYTE) {
                 imageOutput.write((byte[]) data);
