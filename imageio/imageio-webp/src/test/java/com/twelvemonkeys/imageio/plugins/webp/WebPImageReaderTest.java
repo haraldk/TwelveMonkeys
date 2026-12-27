@@ -3,6 +3,7 @@ package com.twelvemonkeys.imageio.plugins.webp;
 
 import com.twelvemonkeys.imageio.stream.ByteArrayImageInputStream;
 import com.twelvemonkeys.imageio.util.ImageReaderAbstractTest;
+import com.twelvemonkeys.io.FileUtil;
 
 import javax.imageio.IIOException;
 import javax.imageio.ImageIO;
@@ -13,9 +14,12 @@ import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.*;
 import java.awt.image.*;
+import java.io.EOFException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 
@@ -333,6 +337,28 @@ public class WebPImageReaderTest extends ImageReaderAbstractTest<WebPImageReader
             assertTrue(image.getColorModel().hasAlpha(), "Image should have alpha channel");
             assertEquals("79ffff20392a9cef308b317cbac9d3e57f78e26a4f49fb38b3f3b4dbc4e63c50",
                     sha256Alpha(image), "Alpha plane hash mismatch");
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
+    public void testLosslessTruncatedStream() throws IOException {
+        // Lossless stream cut in half. The bit reader kept serving bits it had already returned
+        // once the data ran out, so the rest of the image decoded from those instead of failing.
+        byte[] data;
+
+        try (InputStream input = getClassLoaderResource("/webp/2_webp_ll.webp").openStream()) {
+            data = FileUtil.read(input);
+        }
+
+        WebPImageReader reader = createReader();
+
+        try (ImageInputStream stream = new ByteArrayImageInputStream(Arrays.copyOf(data, data.length / 2))) {
+            reader.setInput(stream);
+
+            assertThrows(EOFException.class, () -> reader.read(0));
         }
         finally {
             reader.dispose();
