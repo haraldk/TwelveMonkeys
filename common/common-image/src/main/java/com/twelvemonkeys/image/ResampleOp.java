@@ -1554,6 +1554,10 @@ public class ResampleOp implements BufferedImageOp/* TODO: RasterOp */ {
             channelMax[k] = (1 << pSource.getColorModel().getComponentSize(k)) - 1;
         }
 
+        // Alpha follows the color components, but there may be extra samples after it.
+        final int alphaBand = pDest.isAlphaPremultiplied() ? pDest.getColorModel().getNumColorComponents() : numChannels;
+        final boolean clampColors = alphaBand < numChannels && channelMax[alphaBand] > 0;
+
         for (int xx = 0; xx < dstWidth; xx++) {
             ContributorList contribX = calcXContrib(xscale, fwidth, srcWidth, pFilter, xx);
             /* Apply horiz filter to make dst column in tmp. */
@@ -1613,8 +1617,31 @@ public class ResampleOp implements BufferedImageOp/* TODO: RasterOp */ {
 
                     out.setSample(xx, i, channel, weight);
                 }
+
+                // Negative filter weights may cause overshoot. Only clamp after both passes.
+                if (clampColors) {
+                    clampPremultipliedColors(out, xx, i, alphaBand, channelMax);
+                }
             }/* next dst row */
         }/* next dst column */
         return pDest;
     }/* resample */
+
+    private static void clampPremultipliedColors(WritableRaster out, int x, int y, int alphaBand, int[] channelMax) {
+        int alpha = out.getSample(x, y, alphaBand);
+        int alphaMax = channelMax[alphaBand];
+        if (alpha == alphaMax) {
+            return;
+        }
+
+        for (int channel = 0; channel < alphaBand; channel++) {
+            // Round to the nearest representable value at the color component's bit depth.
+            int max = channelMax[channel] == alphaMax ? alpha
+                    : (int) (((long) alpha * channelMax[channel] + alphaMax / 2) / alphaMax);
+
+            if (out.getSample(x, y, channel) > max) {
+                out.setSample(x, y, channel, max);
+            }
+        }
+    }
 }
