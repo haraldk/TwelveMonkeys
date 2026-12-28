@@ -33,7 +33,12 @@ package com.twelvemonkeys.image;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
+import java.awt.Transparency;
+import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
+import java.awt.image.ComponentColorModel;
+import java.awt.image.DataBuffer;
+import java.awt.image.DirectColorModel;
 import java.awt.image.ImagingOpException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -338,6 +343,75 @@ public class ResampleOpTest {
             BufferedImage resizedImage = resampler.filter(myImage, null);
             assertNotNull(resizedImage);
         }
+    }
+
+    // At x = 3 the Catrom weights are [-1, 9, 9, -1] / 16, so the middle samples may overshoot.
+    private static int[] resampleStripe(BufferedImage source, int[] edge, int[] middle) {
+        for (int y = 0; y < 4; y++) {
+            for (int x = 0; x < 4; x++) {
+                source.getRaster().setPixel(x, y, x == 0 || x == 3 ? edge : middle);
+            }
+        }
+
+        BufferedImage result = new ResampleOp(8, 4, ResampleOp.FILTER_CATROM).filter(source, null);
+        return result.getRaster().getPixel(3, 1, (int[]) null);
+    }
+
+    @Test
+    void clampsPremultipliedColorsToAlpha() {
+        BufferedImage source = new BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB_PRE);
+
+        assertArrayEquals(new int[] {128, 0, 0, 128}, resampleStripe(source, new int[] {0, 0, 0, 128}, new int[] {128, 0, 0, 128}));
+        assertArrayEquals(new int[] {0, 0, 0, 0}, resampleStripe(source, new int[] {0, 0, 0, 255}, new int[] {16, 0, 0, 16}));
+    }
+
+    @Test
+    void clampsOnlyAfterBothPasses() {
+        BufferedImage source = new BufferedImage(4, 4, BufferedImage.TYPE_4BYTE_ABGR_PRE);
+        for (int y = 0; y < 4; y++) {
+            for (int x = 0; x < 4; x++) {
+                int red = y == 1 && (x == 1 || x == 2) ? 128 : 0;
+                int green = y == 1 || y == 2 ? 128 : 0;
+                source.getRaster().setPixel(x, y, new int[] {red, green, 64, 128});
+            }
+        }
+
+        BufferedImage result = new ResampleOp(8, 8, ResampleOp.FILTER_CATROM).filter(source, null);
+
+        // Clamping the horizontal red sample (144) too early would give 72 instead of 81.
+        assertArrayEquals(new int[] {81, 128, 64, 128}, result.getRaster().getPixel(3, 3, (int[]) null));
+    }
+
+    @Test
+    void preservesStraightAndOpaqueColors() {
+        BufferedImage straight = new BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage opaque = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
+
+        assertArrayEquals(new int[] {144, 0, 0, 128}, resampleStripe(straight, new int[] {0, 0, 0, 128}, new int[] {128, 0, 0, 128}));
+        assertArrayEquals(new int[] {144, 0, 0}, resampleStripe(opaque, new int[] {0, 0, 0}, new int[] {128, 0, 0}));
+    }
+
+    @Test
+    void clampsPremultipliedGray() {
+        ColorSpace gray = ColorSpace.getInstance(ColorSpace.CS_GRAY);
+        ComponentColorModel model = new ComponentColorModel(gray, true, true, Transparency.TRANSLUCENT, DataBuffer.TYPE_USHORT);
+        BufferedImage source = new BufferedImage(model, model.createCompatibleWritableRaster(4, 4), true, null);
+
+        assertArrayEquals(new int[] {45000, 45000}, resampleStripe(source, new int[] {0, 45000}, new int[] {45000, 45000}));
+    }
+
+    @Test
+    void scalesAlphaToColorDepth() {
+        ColorSpace rgb = ColorSpace.getInstance(ColorSpace.CS_sRGB);
+        DirectColorModel rgb10a2 = new DirectColorModel(rgb, 32, 0x3ff00000, 0xffc00, 0x3ff, 0xc0000000, true, DataBuffer.TYPE_INT);
+        BufferedImage source = new BufferedImage(rgb10a2, rgb10a2.createCompatibleWritableRaster(4, 4), true, null);
+        assertArrayEquals(new int[] {341, 144, 72, 1}, resampleStripe(source, new int[] {0, 0, 0, 1}, new int[] {341, 128, 64, 1}));
+
+        DirectColorModel rgb565a8 = new DirectColorModel(rgb, 24, 0xf800, 0x7e0, 0x1f, 0xff0000, true, DataBuffer.TYPE_INT);
+        BufferedImage white = new BufferedImage(rgb565a8, rgb565a8.createCompatibleWritableRaster(4, 4), true, null);
+        white.setRGB(0, 0, 0x80ffffff);
+        int[] pixel = white.getRaster().getPixel(0, 0, (int[]) null);
+        assertArrayEquals(pixel, resampleStripe(white, pixel, pixel));
     }
 
     @Test
