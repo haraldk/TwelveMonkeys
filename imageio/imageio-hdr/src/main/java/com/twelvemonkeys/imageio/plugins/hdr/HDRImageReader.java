@@ -58,10 +58,11 @@ public final class HDRImageReader extends ImageReaderBase {
     // Specs: http://radsite.lbl.gov/radiance/refer/filefmts.pdf
 
     /**
-     * Maximum plausible decoded-to-input expansion ratio for HDR,
-     * used to bound the allocation against the input length.
+     * Maximum plausible decoded-to-input expansion ratio for HDR, used to bound the allocation
+     * against the input length. HDR is uncompressed or run-length encoded, and decoded to 3 floats per pixel;
+     * 256:1 leaves margin above RLE's maximum (~190:1), so no valid image is rejected.
      */
-    private static final int MAX_EXPANSION_RATIO = 16;
+    private static final int MAX_EXPANSION_RATIO = 256;
 
     private HDRHeader header;
 

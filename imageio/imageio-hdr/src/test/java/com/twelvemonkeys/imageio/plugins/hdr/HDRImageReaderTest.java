@@ -30,6 +30,7 @@
 
 package com.twelvemonkeys.imageio.plugins.hdr;
 
+import com.twelvemonkeys.imageio.stream.ByteArrayImageInputStream;
 import com.twelvemonkeys.imageio.util.ImageReaderAbstractTest;
 
 import org.junit.jupiter.api.Test;
@@ -39,7 +40,9 @@ import javax.imageio.ImageIO;
 import javax.imageio.spi.ImageReaderSpi;
 import javax.imageio.stream.ImageInputStream;
 import java.awt.*;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -48,6 +51,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static java.util.Collections.emptyList;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -103,6 +107,58 @@ public class HDRImageReaderTest extends ImageReaderAbstractTest<HDRImageReader> 
             assertReadThrows(reader, IIOException.class, "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y x +X 1\n");
             assertReadThrows(reader, IIOException.class, "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X -1\n");
             assertReadThrows(reader, IIOException.class, "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 0 +X 1\n");
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
+    public void testReadHighExpansionRatio() throws IOException {
+        // Single color image, using only runs of maximum length (127)
+        int width = 127 * 8;
+        int height = 16;
+
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        data.write(("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y " + height + " +X " + width + "\n").getBytes(StandardCharsets.US_ASCII));
+
+        for (int y = 0; y < height; y++) {
+            data.write(new byte[] {2, 2, (byte) (width >> 8), (byte) width});
+
+            for (int value : new int[] {128, 64, 0, 128}) {
+                for (int x = 0; x < width; x += 127) {
+                    data.write(128 + 127);
+                    data.write(value);
+                }
+            }
+        }
+
+        HDRImageReader reader = createReader();
+
+        try (ImageInputStream input = new ByteArrayImageInputStream(data.toByteArray())) {
+            reader.setInput(input);
+
+            BufferedImage image = reader.read(0);
+
+            assertEquals(width, image.getWidth());
+            assertEquals(height, image.getHeight());
+            assertEquals(image.getRGB(0, 0), image.getRGB(width - 1, height - 1));
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
+    public void testReadExcessiveExpansionRatioRejected() throws IOException {
+        byte[] data = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 10000 +X 10000\n".getBytes(StandardCharsets.US_ASCII);
+
+        HDRImageReader reader = createReader();
+
+        try (ImageInputStream input = new ByteArrayImageInputStream(data)) {
+            reader.setInput(input);
+
+            assertThrows(IIOException.class, () -> reader.read(0));
         }
         finally {
             reader.dispose();
