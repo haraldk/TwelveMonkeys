@@ -202,12 +202,18 @@ final class PCHGChunk extends AbstractMultiPaletteChunk {
             throw new IIOException("Missing PCHG 12/32 bit flag.");
         }
 
+        int changeSize = small ? 2 : 6; // SmallPaletteChange or BigPaletteChange
+
         int thismask = 0;
         int changeCount;
         int totalchanges = 0;
         int changedlines = changedLines;
 
         int maskBytesLeft = 4 * ((lineCount + 31) / 32);
+
+        if (data.length < maskBytesLeft) {
+            throw new IIOException("Insufficient data in line mask: " + data.length);
+        }
 
         int maskIdx = 0;
         int dataIdx = maskBytesLeft;
@@ -236,7 +242,7 @@ final class PCHGChunk extends AbstractMultiPaletteChunk {
                     changeCount = changeCount16 + (data[dataIdx++] & 0xff);
                 }
                 else {
-                    changeCount = toShort(data, dataIdx);
+                    changeCount = toShort(data, dataIdx) & 0xffff;
                     dataIdx += 2;
                 }
                 dataBytesLeft -= 2;
@@ -245,7 +251,7 @@ final class PCHGChunk extends AbstractMultiPaletteChunk {
                     if (totalchanges >= this.totalChanges) {
                         throw new IIOException("Insufficient data in SmallLineChanges structures (changeCount): " + totalchanges);
                     }
-                    if (dataBytesLeft < 2) {
+                    if (dataBytesLeft < changeSize) {
                         throw new IIOException("Insufficient data in SmallLineChanges structures: " + dataBytesLeft);
                     }
 
@@ -320,7 +326,7 @@ final class PCHGChunk extends AbstractMultiPaletteChunk {
                     changeCount = changeCount16 + (data[dataIdx++] & 0xff);
                 }
                 else {
-                    changeCount = toShort(data, dataIdx);
+                    changeCount = toShort(data, dataIdx) & 0xffff;
                     dataIdx += 2;
                 }
                 dataBytesLeft -= 2;
@@ -332,7 +338,7 @@ final class PCHGChunk extends AbstractMultiPaletteChunk {
                         throw new IIOException("Insufficient data in SmallLineChanges structures (changeCount): " + totalchanges);
                     }
 
-                    if (dataBytesLeft < 2) {
+                    if (dataBytesLeft < changeSize) {
                         throw new IIOException("Insufficient data in SmallLineChanges structures: " + dataBytesLeft);
                     }
 

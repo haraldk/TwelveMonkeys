@@ -180,4 +180,57 @@ class PCHGChunkTest {
 
         assertDoesNotThrow(() -> parse(body));
     }
+
+    @Test
+    void truncatedBigChangeThrows() {
+        // A BigPaletteChange is 6 bytes (register, alpha, r, b, g), but only 2 are left after the change count
+        byte[] body = new byte[] {
+                0x00, 0x00,             // compression = PCHG_COMP_NONE
+                0x00, 0x02,             // flags = PCHGF_32BIT
+                0x00, 0x00,             // startLine = 0
+                0x00, 0x01,             // lineCount = 1
+                0x00, 0x01,             // changedLines = 1
+                0x00, 0x00,             // minReg = 0
+                0x00, 0x00,             // maxReg = 0
+                0x00, 0x00,             // maxChangesPerLine (ignored)
+                0x00, 0x00, 0x00, 0x01, // totalChanges = 1
+                (byte) 0x80, 0x00, 0x00, 0x00, // line mask: row 0 changed
+                0x00, 0x01,             // changeCount = 1
+                0x00, 0x00,             // register 0, change data truncated here
+        };
+
+        assertThrows(IIOException.class, () -> parse(body));
+    }
+
+    @Test
+    void shortLineMaskThrows() {
+        // lineCount implies an 8 byte line mask, the chunk holds no data at all
+        byte[] body = new byte[20];
+        body[3] = 0x02;                 // flags = PCHGF_32BIT
+        body[7] = 0x40;                 // lineCount = 64
+        body[9] = 0x01;                 // changedLines = 1
+        body[19] = 0x01;                // totalChanges = 1
+
+        assertThrows(IIOException.class, () -> parse(body));
+    }
+
+    @Test
+    void largeBigChangeCountThrows() {
+        // changeCount is a UWORD and must not read back as a negative array length
+        byte[] body = new byte[] {
+                0x00, 0x00,             // compression = PCHG_COMP_NONE
+                0x00, 0x02,             // flags = PCHGF_32BIT
+                0x00, 0x00,             // startLine = 0
+                0x00, 0x01,             // lineCount = 1
+                0x00, 0x01,             // changedLines = 1
+                0x00, 0x00,             // minReg = 0
+                0x00, 0x00,             // maxReg = 0
+                0x00, 0x00,             // maxChangesPerLine (ignored)
+                0x00, 0x00, 0x00, 0x01, // totalChanges = 1
+                (byte) 0x80, 0x00, 0x00, 0x00, // line mask: row 0 changed
+                (byte) 0xff, (byte) 0xff, // changeCount = 65535, no change data follows
+        };
+
+        assertThrows(IIOException.class, () -> parse(body));
+    }
 }
