@@ -113,6 +113,16 @@ public class JFXXThumbnailReaderTest extends AbstractThumbnailReaderTest {
     }
 
     @Test
+    public void testFromZeroSizeRGB() throws IOException {
+        assertThrows(IIOException.class, () -> JFXXThumbnail.from(new JFXX(JFXX.RGB, new byte[3]), thumbnailReader));
+    }
+
+    @Test
+    public void testFromZeroSizeIndexed() throws IOException {
+        assertThrows(IIOException.class, () -> JFXXThumbnail.from(new JFXX(JFXX.INDEXED, new byte[2 + 768]), thumbnailReader));
+    }
+
+    @Test
     public void testFromValid() throws IOException {
         byte[] thumbnail = new byte[14];
         thumbnail[0] = 2;

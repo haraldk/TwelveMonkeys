@@ -483,9 +483,11 @@ class JPEGImage10Metadata extends AbstractMetadata {
         return dimension;
     }
 
-    private String getExifOrientation(Directory exif) {
-        if (exif != null) {
-            Entry orientationEntry = exif.getEntryById(TIFF.TAG_ORIENTATION);
+    private String getExifOrientation(final CompoundDirectory exif) {
+        if (exif != null && exif.directoryCount() > 0) {
+            // IFD0 describes the main image
+            Directory ifd0 = exif.getDirectory(0);
+            Entry orientationEntry = ifd0.getEntryById(TIFF.TAG_ORIENTATION);
 
             if (orientationEntry != null) {
                 switch (((Number) orientationEntry.getValue()).intValue()) {

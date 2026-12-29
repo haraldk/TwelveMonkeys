@@ -87,6 +87,18 @@ public class JFIFThumbnailReaderTest extends AbstractThumbnailReaderTest {
     }
 
     @Test
+    public void testFromTruncatedRGB() throws IOException {
+        assertThrows(IIOException.class, () -> JFIFThumbnail.from(new JFIF(1, 1, 0, 1, 1, 4, 4, new byte[4 * 4 * 3 - 1])));
+    }
+
+    @Test
+    public void testFromValidNonSpecGray() throws IOException {
+        ThumbnailReader reader = JFIFThumbnail.from(new JFIF(1, 1, 0, 1, 1, 30, 20, new byte[30 * 20]));
+        assertNotNull(reader);
+        assertNotNull(reader.read());
+    }
+
+    @Test
     public void testFromValid() throws IOException {
         ThumbnailReader reader = JFIFThumbnail.from(new JFIF(1, 1, 0, 1, 1, 30, 20, new byte[30 * 20 * 3]));
         assertNotNull(reader);

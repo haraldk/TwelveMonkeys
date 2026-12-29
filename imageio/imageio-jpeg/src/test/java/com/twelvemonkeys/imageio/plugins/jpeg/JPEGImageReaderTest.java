@@ -633,6 +633,98 @@ public class JPEGImageReaderTest extends ImageReaderAbstractTest<JPEGImageReader
     }
 
     @Test
+    public void testGetExifOrientationFromMetadataIgnoresThumbnailIFD() throws IOException {
+        // Some cameras (ie. Panasonic DMC-FX3/DMC-TZ3) write Orientation only to IFD1, which describes the thumbnail.
+        // The orientation of the main image is defined by IFD0 alone.
+        assertEquals("Normal", getStandardImageOrientation(createJPEGWithExifOrientation(-1, 6)));
+        assertEquals("Rotate90", getStandardImageOrientation(createJPEGWithExifOrientation(8, 6)));
+        assertEquals("Rotate270", getStandardImageOrientation(createJPEGWithExifOrientation(6, -1)));
+    }
+
+    @Test
+    public void testGetExifOrientationFromMetadataIgnoresThumbnailIFDPanasonic() throws IOException {
+        // The pixel data is already in portrait, IFD0 has no Orientation, IFD1 has Orientation 6 (Rotate 90 CW)
+        try (InputStream input = getClassLoaderResource("/jpeg/exif-orientation-ifd1-only-panasonic-dmc-fx3.jpg").openStream()) {
+            assertEquals("Normal", getStandardImageOrientation(input));
+        }
+    }
+
+    private String getStandardImageOrientation(final InputStream input) throws IOException {
+        JPEGImageReader reader = createReader();
+
+        try (ImageInputStream stream = ImageIO.createImageInputStream(input)) {
+            reader.setInput(stream);
+
+            IIOMetadata metadata = reader.getImageMetadata(0);
+            IIOMetadataNode root = (IIOMetadataNode) metadata.getAsTree(IIOMetadataFormatImpl.standardMetadataFormatName);
+
+            NodeList orientationNodes = root.getElementsByTagName("ImageOrientation");
+            assertEquals(1, orientationNodes.getLength());
+
+            return ((IIOMetadataNode) orientationNodes.item(0)).getAttribute("value");
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    // Creates a minimal JPEG with an Exif segment containing IFD0 and IFD1, orientation < 0 means no Orientation tag
+    private static ByteArrayInputStream createJPEGWithExifOrientation(final int ifd0Orientation, final int ifd1Orientation) throws IOException {
+        ByteArrayOutputStream tiff = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(tiff); // Big endian
+
+        out.writeShort('M' << 8 | 'M');
+        out.writeShort(42);
+        out.writeInt(8); // IFD0 offset
+
+        // IFD0: Make + (optional) Orientation
+        int ifd0Count = ifd0Orientation < 0 ? 1 : 2;
+        out.writeShort(ifd0Count);
+        out.writeShort(0x010F); // Make
+        out.writeShort(2);      // ASCII
+        out.writeInt(4);
+        out.write(new byte[] {'P', 'a', 'n', 0});
+        if (ifd0Orientation >= 0) {
+            writeOrientationEntry(out, ifd0Orientation);
+        }
+        out.writeInt(8 + 2 + 12 * ifd0Count + 4); // IFD1 offset
+
+        // IFD1: (optional) Orientation
+        int ifd1Count = ifd1Orientation < 0 ? 0 : 1;
+        out.writeShort(ifd1Count);
+        if (ifd1Orientation >= 0) {
+            writeOrientationEntry(out, ifd1Orientation);
+        }
+        out.writeInt(0); // No more IFDs
+        out.flush();
+
+        ByteArrayOutputStream image = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(16, 8, BufferedImage.TYPE_3BYTE_BGR), "JPEG", image));
+        byte[] imageData = image.toByteArray();
+
+        // Insert APP1/Exif segment right after SOI
+        ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
+        DataOutputStream jpegOut = new DataOutputStream(jpeg);
+        jpegOut.write(imageData, 0, 2);
+        jpegOut.writeShort(0xFFE1); // APP1
+        jpegOut.writeShort(2 + 6 + tiff.size());
+        jpegOut.write("Exif\0\0".getBytes(StandardCharsets.US_ASCII));
+        tiff.writeTo(jpegOut);
+        jpegOut.write(imageData, 2, imageData.length - 2);
+        jpegOut.flush();
+
+        return new ByteArrayInputStream(jpeg.toByteArray());
+    }
+
+    private static void writeOrientationEntry(final DataOutputStream out, final int orientation) throws IOException {
+        out.writeShort(0x0112); // Orientation
+        out.writeShort(3);      // SHORT
+        out.writeInt(1);
+        out.writeShort(orientation);
+        out.writeShort(0);      // Padding
+    }
+
+    @Test
     public void testBrokenReadRasterAfterGetMetadataException() throws IOException {
         // See issue #107, from PDFBox team
         JPEGImageReader reader = createReader();
@@ -2236,5 +2328,99 @@ public class JPEGImageReaderTest extends ImageReaderAbstractTest<JPEGImageReader
         finally {
             reader.dispose();
         }
+    }
+
+    /**
+     * Writes a minimal lossless (SOF3) JPEG, with a single 8 bit grayscale frame component with id 1.
+     *
+     * @param lines           SOF3 number of lines (Y)
+     * @param samplesPerLine  SOF3 number of samples per line (X)
+     * @param qtSel           SOF3 quantization table destination selector (Tq) of the frame component
+     * @param scanCompSel     SOS scan component selector (Cs)
+     * @param tableSelectors  SOS DC/AC table selectors (Td/Ta) of the scan component
+     * @param includeDHT      whether to write a DC Huffman table before the frame
+     */
+    private static byte[] createLosslessStream(final int lines, final int samplesPerLine, final int qtSel,
+                                               final int scanCompSel, final int tableSelectors, final boolean includeDHT) {
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+
+        data.write(0xFF); data.write(0xD8); // SOI
+
+        if (includeDHT) {
+            // DHT, class 0 (DC), id 0, a single 1 bit code
+            data.write(0xFF); data.write(0xC4);
+            data.write(0x00); data.write(0x14);
+            data.write(0x00); // Tc/Th
+            data.write(0x01); // One code of length 1
+            for (int i = 0; i < 15; i++) {
+                data.write(0x00);
+            }
+            data.write(0x00); // The single value
+        }
+
+        // SOF3 (lossless), 8 bit, single grayscale component with id 1
+        data.write(0xFF); data.write(0xC3);
+        data.write(0x00); data.write(0x0B);
+        data.write(0x08); // precision
+        data.write((lines >> 8) & 0xFF); data.write(lines & 0xFF);
+        data.write((samplesPerLine >> 8) & 0xFF); data.write(samplesPerLine & 0xFF);
+        data.write(0x01); // components in frame
+        data.write(0x01); data.write(0x11); data.write(qtSel); // id=1, sampling 1x1
+
+        // SOS, single component
+        data.write(0xFF); data.write(0xDA);
+        data.write(0x00); data.write(0x08);
+        data.write(0x01); // components in scan
+        data.write(scanCompSel); data.write(tableSelectors);
+        data.write(0x01); data.write(0x00); data.write(0x00); // Ss, Se, Ah/Al
+
+        data.write(0xFF); data.write(0xD9); // EOI
+
+        return data.toByteArray();
+    }
+
+    private void assertLosslessReadThrowsIIOException(final byte[] data) throws IOException {
+        JPEGImageReader reader = createReader();
+        try (ImageInputStream stream = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
+            reader.setInput(stream);
+
+            assertThrows(IIOException.class, () -> reader.read(0));
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
+    public void testMalformedLosslessQuantizationTableSelector() throws IOException {
+        // SOF3 frame component with Tq = 4, outside the 4 quantization tables
+        // (was: ArrayIndexOutOfBoundsException from QuantizationTable.qTable)
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 1, 4, 1, 0x00, false));
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 1, 255, 1, 0x00, false));
+    }
+
+    @Test
+    public void testMalformedLosslessHuffmanTableSelectors() throws IOException {
+        // SOS scan component with Td = 4 and Ta = 4, outside the 4 Huffman tables
+        // (was: ArrayIndexOutOfBoundsException from JPEGLosslessDecoder.decode and HuffmanTable.isPresent)
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 1, 0, 1, 0x40, false));
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 1, 0, 1, 0x04, false));
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 1, 0, 1, 0x40, true));
+    }
+
+    @Test
+    public void testMalformedLosslessScanComponentSelector() throws IOException {
+        // SOS scan component selecting a component id not present in the frame
+        // (was: IllegalArgumentException from JPEGLosslessDecoder.getComponentSpec)
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 1, 0, 9, 0x00, false));
+    }
+
+    @Test
+    public void testMalformedLosslessDimensions() throws IOException {
+        // SOF3 dimensions whose product overflows the per-component int buffer, or is empty
+        // (was: NegativeArraySizeException from JPEGLosslessDecoder.decode, IllegalArgumentException from Raster)
+        assertLosslessReadThrowsIIOException(createLosslessStream(0xFFFF, 0xFFFF, 0, 1, 0x00, false));
+        assertLosslessReadThrowsIIOException(createLosslessStream(0, 1, 0, 1, 0x00, false));
+        assertLosslessReadThrowsIIOException(createLosslessStream(1, 0, 0, 1, 0x00, false));
     }
 }

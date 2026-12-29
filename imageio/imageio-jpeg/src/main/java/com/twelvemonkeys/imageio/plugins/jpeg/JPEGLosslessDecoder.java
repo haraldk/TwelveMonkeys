@@ -85,6 +85,7 @@ final class JPEGLosslessDecoder {
     private static final int RESTART_MARKER_BEGIN = 0xFFD0;
     private static final int RESTART_MARKER_END = 0xFFD7;
     private static final int MAX_HUFFMAN_SUBTREE = 50;
+    private static final int MAX_TABLE_ID = 3;
     private static final int MSB = 0x80000000;
 
     int getDimX() {
@@ -185,11 +186,16 @@ final class JPEGLosslessDecoder {
 
             for (int i = 0; i < numComp; i++) {
                 Frame.Component component = getComponentSpec(components, scanComps[i].scanCompSel);
-                qTab[i] = quantTable.qTable(component.qtSel);
+
+                if (component == null) {
+                    throw new IIOException("No such component id: " + scanComps[i].scanCompSel);
+                }
+
+                qTab[i] = quantTable.qTable(validateTableId(component.qtSel, "Quantization"));
                 nBlock[i] = component.vSub * component.hSub;
 
-                int dcTabSel = scanComps[i].dcTabSel;
-                int acTabSel = scanComps[i].acTabSel;
+                int dcTabSel = validateTableId(scanComps[i].dcTabSel, "DC Huffman");
+                int acTabSel = validateTableId(scanComps[i].acTabSel, "AC Huffman");
 
                 // NOTE: If we don't find any DC tables for lossless operation, this file isn't any good.
                 // However, we have seen files with AC tables only, we'll treat these as if the AC was DC
@@ -208,6 +214,11 @@ final class JPEGLosslessDecoder {
 
             xDim = frame.samplesPerLine;
             yDim = frame.lines;
+
+            // The per-component buffers below are indexed as yDim * xDim + x
+            if (xDim < 1 || yDim < 1 || (long) xDim * yDim > Integer.MAX_VALUE) {
+                throw new IIOException(String.format("Unsupported lossless JPEG dimensions: %dx%d", xDim, yDim));
+            }
 
             outputData = new int[numComp][];
 
@@ -330,7 +341,16 @@ final class JPEGLosslessDecoder {
             }
         }
 
-        throw new IllegalArgumentException("No such component id: " + sel);
+        return null;
+    }
+
+    private static int validateTableId(final int tableId, final String tableName) throws IIOException {
+        // Tq, Td and Ta all select one of 4 tables, ref. ISO/IEC 10918-1 B.2.2 and B.2.3
+        if (tableId > MAX_TABLE_ID) {
+            throw new IIOException(String.format("Unexpected JPEG %s Table Id (> %d): %d", tableName, MAX_TABLE_ID, tableId));
+        }
+
+        return tableId;
     }
 
     private Scan readScan() throws IOException {

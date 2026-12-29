@@ -48,7 +48,11 @@ final class JFIFThumbnail {
 
     static ThumbnailReader from(final JFIF segment) throws IOException {
         if (segment != null && segment.xThumbnail > 0 && segment.yThumbnail > 0) {
-            if (segment.thumbnail == null || segment.thumbnail.length < segment.xThumbnail * segment.yThumbnail) {
+            // 3 bytes per pixel, except for the non-spec gray thumbnails, that have exactly one
+            int pixels = segment.xThumbnail * segment.yThumbnail;
+
+            if (segment.thumbnail == null
+                    || segment.thumbnail.length < pixels * 3 && segment.thumbnail.length != pixels) {
                 throw new IIOException("Truncated JFIF thumbnail");
             }
 

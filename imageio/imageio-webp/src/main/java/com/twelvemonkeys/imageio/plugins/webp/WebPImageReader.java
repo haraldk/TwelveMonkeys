@@ -316,7 +316,12 @@ final class WebPImageReader extends ImageReaderBase {
                         long chunkStart = imageInput.getStreamPosition();
 
                         if (nextChunk == WebP.CHUNK_ICCP) {
-                            containedICCP = ColorProfiles.readProfile(IIOUtil.createStreamAdapter(imageInput, chunkLength));
+                            try {
+                                containedICCP = ColorProfiles.readProfile(IIOUtil.createStreamAdapter(imageInput, chunkLength));
+                            }
+                            catch (IllegalArgumentException e) {
+                                throw new IIOException("Corrupt WebP 'ICCP' chunk: " + e.getMessage(), e);
+                            }
 
                             if (containedICCP.getColorSpaceType() == ColorSpace.TYPE_RGB) {
                                 iccProfile = containedICCP;

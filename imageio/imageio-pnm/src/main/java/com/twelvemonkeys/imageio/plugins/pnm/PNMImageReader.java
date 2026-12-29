@@ -436,16 +436,14 @@ public final class PNMImageReader extends ImageReaderBase {
 
     private void normalize(final byte[] rowData, final int start, final int length) {
         switch (header.getTupleType()) {
-            case BLACKANDWHITE:
-            case BLACKANDWHITE_ALPHA:
-                // Do nothing
-                break;
             case BLACKANDWHITE_WHITE_IS_ZERO:
                 // Invert
                 for (int i = start; i < length; i++) {
                     rowData[i] = (byte) ~rowData[i];
                 }
                 break;
+            case BLACKANDWHITE:
+            case BLACKANDWHITE_ALPHA:
             case GRAYSCALE:
             case GRAYSCALE_ALPHA:
             case RGB:
@@ -454,7 +452,7 @@ public final class PNMImageReader extends ImageReaderBase {
             case CMYK_ALPHA:
                 // Normalize
                 for (int i = start; i < length; i++) {
-                    rowData[i] = (byte) ((rowData[i] * PNM.MAX_VAL_8BIT) / header.getMaxSample());
+                    rowData[i] = (byte) (((rowData[i] & 0xff) * PNM.MAX_VAL_8BIT) / header.getMaxSample());
                 }
                 break;
         }
@@ -463,7 +461,7 @@ public final class PNMImageReader extends ImageReaderBase {
     private void normalize(final short[] rowData) {
         // Normalize
         for (int i = 0; i < rowData.length; i++) {
-            rowData[i] = (short) ((rowData[i] * PNM.MAX_VAL_16BIT) / header.getMaxSample());
+            rowData[i] = (short) (((rowData[i] & 0xffffL) * PNM.MAX_VAL_16BIT) / header.getMaxSample());
         }
     }
 

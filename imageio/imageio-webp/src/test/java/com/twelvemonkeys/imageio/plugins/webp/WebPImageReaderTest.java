@@ -68,7 +68,10 @@ public class WebPImageReaderTest extends ImageReaderAbstractTest<WebPImageReader
                 // Alpha transparency and Alpha filtering
                 new TestData(getClassLoaderResource("/webp/alpha_filter.webp"), new Dimension(1600, 1600)),
                 // Lossy with grayscale ICC profile
-                new TestData(getClassLoaderResource("/webp/incompatible-icc-gray.webp"), new Dimension(766, 1100))
+                new TestData(getClassLoaderResource("/webp/incompatible-icc-gray.webp"), new Dimension(766, 1100)),
+                // Predictor transform after a color indexing transform that packs pixels (lossless, and lossy with alpha)
+                new TestData(getClassLoaderResource("/webp/color_indexing_predictor.webp"), new Dimension(32, 24)),
+                new TestData(getClassLoaderResource("/webp/alpha_color_indexing_predictor.webp"), new Dimension(32, 24))
         );
     }
 
@@ -358,6 +361,48 @@ public class WebPImageReaderTest extends ImageReaderAbstractTest<WebPImageReader
     }
           
     @Test
+    public void testLosslessPlaneDistanceCodeNarrowImage() throws IOException {
+        // 1 x 2 lossless image, where the second pixel is a backward reference using distance code 80
+        // (xi = -7, yi = 1). For width 1, xi + yi * width < 1, so the spec clamps the distance to 1
+        // (copy the pixel above), libwebp decodes this as two identical pixels.
+        byte[] data = Base64.getDecoder().decode("UklGRh4AAABXRUJQVlA4TBIAAAAvAEAAEACQEvq/WoEK2P8y+AA=");
+
+        WebPImageReader reader = createReader();
+
+        try (ImageInputStream stream = new ByteArrayImageInputStream(data)) {
+            reader.setInput(stream);
+
+            BufferedImage image = reader.read(0);
+            assertEquals(1, image.getWidth());
+            assertEquals(2, image.getHeight());
+            assertRGBEquals("Unexpected pixel at (0, 0)", 0xff400080, image.getRGB(0, 0), 0);
+            assertRGBEquals("Unexpected pixel at (0, 1)", 0xff400080, image.getRGB(0, 1), 0);
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
+    public void testICCProfileSizeOutOfRange() throws IOException {
+        // 166 byte image with an 'ICCP' chunk, where the profile header declares a size of 0xffffffff
+        byte[] poc = Base64.getDecoder().decode(
+                "UklGRp4AAABXRUJQVlA4WAoAAAAgAAAADwAADwAASUNDUIAAAAD/////AAAAAAAAAAAAAAAAUkdCIAAAAAAAAAAAAAAAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==");
+
+        WebPImageReader reader = createReader();
+
+        try (ImageInputStream stream = new ByteArrayImageInputStream(poc)) {
+            reader.setInput(stream);
+
+            IIOException exception = assertThrows(IIOException.class, () -> reader.read(0));
+            assertTrue(exception.getMessage().contains("ICCP"), exception.getMessage());
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
     public void testLosslessColorIndexOutsideColorTable() throws IOException {
         // #1361: indices >= color_table_size must decode as transparent black (0x00000000)
         WebPImageReader reader = createReader();
@@ -367,6 +412,57 @@ public class WebPImageReaderTest extends ImageReaderAbstractTest<WebPImageReader
 
             reader.setInput(stream);
             assertColorTablePadding(reader.read(0));
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    /**
+     * A color indexing transform with 16 colors or fewer packs several pixels into one, which makes the image
+     * narrower. Transforms that come after it in the stream apply to the packed image, at the reduced width.
+     * The expected value is from libwebp:
+     *
+     * <pre>{@code
+     * dwebp imageio/imageio-webp/src/test/resources/webp/color_indexing_predictor.webp -pam -o /tmp/color_indexing_predictor.pam
+     * tail -c 3072 /tmp/color_indexing_predictor.pam | shasum -a 256
+     * }</pre>
+     */
+    @Test
+    public void testLosslessPredictorAfterPackedColorIndexing() throws IOException {
+        WebPImageReader reader = createReader();
+
+        try (ImageInputStream stream = ImageIO.createImageInputStream(getClassLoaderResource("/webp/color_indexing_predictor.webp"))) {
+            reader.setInput(stream);
+
+            BufferedImage image = reader.read(0);
+            assertEquals("798eefa14a2721122d856d954dac9d3925123fc1a64c0f7f32ad6334e8eb23b6",
+                    sha256RGBA(image), "RGBA hash mismatch");
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    /**
+     * Same as {@link #testLosslessPredictorAfterPackedColorIndexing()}, but for a lossless alpha channel in a lossy image.
+     * The expected value is from libwebp:
+     *
+     * <pre>{@code
+     * dwebp imageio/imageio-webp/src/test/resources/webp/alpha_color_indexing_predictor.webp -alpha -o /tmp/alpha_color_indexing_predictor.pgm
+     * tail -c 768 /tmp/alpha_color_indexing_predictor.pgm | shasum -a 256
+     * }</pre>
+     */
+    @Test
+    public void testAlphaPredictorAfterPackedColorIndexing() throws IOException {
+        WebPImageReader reader = createReader();
+
+        try (ImageInputStream stream = ImageIO.createImageInputStream(getClassLoaderResource("/webp/alpha_color_indexing_predictor.webp"))) {
+            reader.setInput(stream);
+
+            BufferedImage image = reader.read(0);
+            assertEquals("8af17425f46dd2b46fef378a5f9b55374ee049c09d33734f0aa3152b72a4f2fc",
+                    sha256Alpha(image), "Alpha plane hash mismatch");
         }
         finally {
             reader.dispose();
@@ -394,19 +490,38 @@ public class WebPImageReaderTest extends ImageReaderAbstractTest<WebPImageReader
         int height = alphaRaster.getHeight();
         int[] samples = alphaRaster.getSamples(0, 0, width, height, 0, (int[]) null);
 
-        MessageDigest digest;
-        try {
-            digest = MessageDigest.getInstance("SHA-256");
-        }
-        catch (NoSuchAlgorithmException e) {
-            throw new AssertionError("SHA-256 not available", e);
-        }
+        MessageDigest digest = sha256Digest();
 
         for (int sample : samples) {
             digest.update((byte) sample);
         }
 
         return toHex(digest.digest());
+    }
+
+    private static String sha256RGBA(BufferedImage image) {
+        int width = image.getWidth();
+        int[] pixels = image.getRGB(0, 0, width, image.getHeight(), null, 0, width);
+
+        MessageDigest digest = sha256Digest();
+
+        for (int argb : pixels) {
+            digest.update((byte) (argb >> 16));
+            digest.update((byte) (argb >> 8));
+            digest.update((byte) argb);
+            digest.update((byte) (argb >>> 24));
+        }
+
+        return toHex(digest.digest());
+    }
+
+    private static MessageDigest sha256Digest() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        }
+        catch (NoSuchAlgorithmException e) {
+            throw new AssertionError("SHA-256 not available", e);
+        }
     }
 
     private static String toHex(byte[] bytes) {
