@@ -238,7 +238,8 @@ final class TGAImageReader extends ImageReaderBase {
 
             processImageProgress(100f * y / height);
 
-            if (height - 1 - y < srcRegion.y) {
+            // Stop when done with the source region
+            if (flipped ? height - 1 - y < srcRegion.y : y >= srcRegion.y + srcRegion.height) {
                 break;
             }
 

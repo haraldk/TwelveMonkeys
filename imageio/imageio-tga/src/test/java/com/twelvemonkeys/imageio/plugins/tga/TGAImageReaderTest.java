@@ -274,6 +274,17 @@ public class TGAImageReaderTest extends ImageReaderAbstractTest<TGAImageReader> 
     }
 
     @Test
+    public void testReadWithSourceRegionParamEqualImageAllData() throws IOException {
+        for (TestData data : getTestData()) {
+            Dimension size = data.getDimension(0);
+
+            assertReadWithSourceRegionParamEqualImage(new Rectangle(3, 5, 21, 13), data, 0);
+            // Lower right corner
+            assertReadWithSourceRegionParamEqualImage(new Rectangle(size.width - 18, size.height - 11, 18, 11), data, 0);
+        }
+    }
+
+    @Test
     public void testAlpha() throws IOException {
         ImageReader reader = createReader();
 
