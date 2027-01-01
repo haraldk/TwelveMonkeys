@@ -238,7 +238,8 @@ final class TGAImageReader extends ImageReaderBase {
 
             processImageProgress(100f * y / height);
 
-            if (height - 1 - y < srcRegion.y) {
+            // Stop when done with the source region
+            if (flipped ? height - 1 - y < srcRegion.y : y >= srcRegion.y + srcRegion.height) {
                 break;
             }
 
@@ -272,7 +273,7 @@ final class TGAImageReader extends ImageReaderBase {
         int dstY = (srcY - srcRegion.y) / ySub;
 
         // If subsampled or outside source region, skip entire row
-        if (y % ySub != 0 || srcY < srcRegion.y || srcY >= srcRegion.y + srcRegion.height) {
+        if ((srcY - srcRegion.y) % ySub != 0 || srcY < srcRegion.y || srcY >= srcRegion.y + srcRegion.height) {
             input.skipBytes(rowDataByte.length);
 
             return;
@@ -288,9 +289,8 @@ final class TGAImageReader extends ImageReaderBase {
 
         // Subsample horizontal
         if (xSub != 1) {
-            for (int x = srcRegion.x / xSub * numBands; x < ((srcRegion.x + srcRegion.width) / xSub) * numBands; x += numBands) {
-                System.arraycopy(rowDataByte, x * xSub, rowDataByte, x, numBands);
-            }
+            int samplesPerPixel = header.getPixelDepth() / 8;
+            IIOUtil.subsampleRow(rowDataByte, srcRegion.x * samplesPerPixel, srcRegion.width, rowDataByte, 0, samplesPerPixel, 8, xSub);
         }
 
         destChannel.setDataElements(0, dstY, srcChannel);
@@ -309,7 +309,7 @@ final class TGAImageReader extends ImageReaderBase {
         int dstY = (srcY - srcRegion.y) / ySub;
 
         // If subsampled or outside source region, skip entire row
-        if (y % ySub != 0 || srcY < srcRegion.y || srcY >= srcRegion.y + srcRegion.height) {
+        if ((srcY - srcRegion.y) % ySub != 0 || srcY < srcRegion.y || srcY >= srcRegion.y + srcRegion.height) {
             input.skipBytes(rowDataUShort.length * 2);
 
             return;
@@ -319,9 +319,7 @@ final class TGAImageReader extends ImageReaderBase {
 
         // Subsample horizontal
         if (xSub != 1) {
-            for (int x = 0; x < srcRegion.width / xSub; x++) {
-                rowDataUShort[srcRegion.x + x] = rowDataUShort[srcRegion.x + x * xSub];
-            }
+            IIOUtil.subsampleRow(rowDataUShort, srcRegion.x, srcRegion.width, rowDataUShort, 0, 1, 16, xSub);
         }
 
         destChannel.setDataElements(0, dstY, srcChannel);
@@ -334,7 +332,7 @@ final class TGAImageReader extends ImageReaderBase {
         int dstY = (srcY - srcRegion.y) / ySub;
 
         // If subsampled or outside source region, skip entire row
-        if (y % ySub != 0 || srcY < srcRegion.y || srcY >= srcRegion.y + srcRegion.height) {
+        if ((srcY - srcRegion.y) % ySub != 0 || srcY < srcRegion.y || srcY >= srcRegion.y + srcRegion.height) {
             input.skipBytes(rowDataInt.length * 4);
 
             return;
@@ -344,9 +342,7 @@ final class TGAImageReader extends ImageReaderBase {
 
         // Subsample horizontal
         if (xSub != 1) {
-            for (int x = srcRegion.x / xSub; x < ((srcRegion.x + srcRegion.width) / xSub); x++) {
-                rowDataInt[x] = rowDataInt[x * xSub];
-            }
+            IIOUtil.subsampleRow(rowDataInt, srcRegion.x, srcRegion.width, rowDataInt, 0, 1, 32, xSub);
         }
 
         destChannel.setDataElements(0, dstY, srcChannel);
@@ -385,7 +381,8 @@ final class TGAImageReader extends ImageReaderBase {
             return raster;
         }
 
-        return raster.createChild(rect.x / xSub, 0, rect.width / xSub, 1, 0, 0, bands);
+        // Subsampled rows always start at 0
+        return raster.createChild(xSub == 1 ? rect.x : 0, 0, (rect.width + xSub - 1) / xSub, 1, 0, 0, bands);
     }
 
     private WritableRaster clipToRect(final WritableRaster raster, final Rectangle rect, final int[] bands) {

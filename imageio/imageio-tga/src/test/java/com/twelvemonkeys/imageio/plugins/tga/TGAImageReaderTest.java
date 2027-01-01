@@ -274,6 +274,63 @@ public class TGAImageReaderTest extends ImageReaderAbstractTest<TGAImageReader> 
     }
 
     @Test
+    public void testReadWithSourceRegionParamEqualImageAllData() throws IOException {
+        for (TestData data : getTestData()) {
+            Dimension size = data.getDimension(0);
+
+            assertReadWithSourceRegionParamEqualImage(new Rectangle(3, 5, 21, 13), data, 0);
+            // Lower right corner
+            assertReadWithSourceRegionParamEqualImage(new Rectangle(size.width - 18, size.height - 11, 18, 11), data, 0);
+        }
+    }
+
+    @Test
+    public void testReadWithSubsampleParamPixelsAllData() throws IOException {
+        for (TestData data : getTestData()) {
+            assertSubsampledReadEquals(data, null, 2, 2, 0, 0);
+            assertSubsampledReadEquals(data, null, 3, 2, 1, 1);
+            assertSubsampledReadEquals(data, null, 1, 5, 0, 4);
+            assertSubsampledReadEquals(data, null, 5, 1, 3, 0);
+        }
+    }
+
+    @Test
+    public void testReadWithSubsampleAndSourceRegionParamPixelsAllData() throws IOException {
+        for (TestData data : getTestData()) {
+            Dimension size = data.getDimension(0);
+
+            assertSubsampledReadEquals(data, new Rectangle(3, 5, 21, 13), 2, 2, 0, 0);
+            assertSubsampledReadEquals(data, new Rectangle(9, 7, 22, 16), 3, 4, 2, 1);
+            // Lower right corner
+            assertSubsampledReadEquals(data, new Rectangle(size.width - 18, size.height - 11, 18, 11), 2, 3, 1, 0);
+        }
+    }
+
+    private void assertSubsampledReadEquals(TestData data, Rectangle region, int xSub, int ySub, int xOff, int yOff) throws IOException {
+        ImageReader reader = createReader();
+
+        try (ImageInputStream input = data.getInputStream()) {
+            reader.setInput(input);
+
+            ImageReadParam param = reader.getDefaultReadParam();
+            BufferedImage image = reader.read(0, param);
+
+            if (region != null) {
+                image = image.getSubimage(region.x, region.y, region.width, region.height);
+            }
+
+            param.setSourceRegion(region);
+            param.setSourceSubsampling(xSub, ySub, xOff, yOff);
+
+            String message = String.format("%s, region: %s, subsampling: %d/%d, offset: %d/%d", data, region, xSub, ySub, xOff, yOff);
+            assertSubsampledImageDataEquals(message, image, reader.read(0, param), param);
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
     public void testAlpha() throws IOException {
         ImageReader reader = createReader();
 
