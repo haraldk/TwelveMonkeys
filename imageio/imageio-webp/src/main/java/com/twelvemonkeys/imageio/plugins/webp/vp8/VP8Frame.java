@@ -407,6 +407,10 @@ public final class VP8Frame {
         int sourceXSubsampling = param != null ? param.getSourceXSubsampling() : 1;
         int sourceYSubsampling = param != null ? param.getSourceYSubsampling() : 1;
 
+        if (param != null) {
+            region.translate(param.getSubsamplingXOffset(), param.getSubsamplingYOffset());
+        }
+
         for (int row = 0; row < macroBlockRows; row++) {
             if (parts > 1) {
                 tokenBoolDecoder = tokenBoolDecoders.get(ibc);
@@ -1150,17 +1154,15 @@ public final class VP8Frame {
         int xStart = macroBlock.getX() * 16 - region.x;
         int xEnd = Math.min(16, byteRGBRaster.getWidth() * xSubsampling - xStart);
 
-        for (int y = 0; y < yEnd; y += ySubsampling) {
-            int dstY = (yStart + y) / ySubsampling;
-            if (dstY < 0) {
-                continue;
-            }
+        // The sampling grid starts at the region, and does not align with the macroblocks
+        int yFirst = firstSample(yStart, ySubsampling);
+        int xFirst = firstSample(xStart, xSubsampling);
 
-            for (int x = 0; x < xEnd; x += xSubsampling) {
+        for (int y = yFirst; y < yEnd; y += ySubsampling) {
+            int dstY = (yStart + y) / ySubsampling;
+
+            for (int x = xFirst; x < xEnd; x += xSubsampling) {
                 int dstX = (xStart + x) / xSubsampling;
-                if (dstX < 0) {
-                    continue;
-                }
 
                 yuv[0] = (byte) macroBlock.getSubBlock(SubBlock.Plane.Y1, x / 4, y / 4).getDest()[x % 4][y % 4];
                 yuv[1] = (byte) macroBlock.getSubBlock(SubBlock.Plane.U, (x / 2) / 4, (y / 2) / 4).getDest()[(x / 2) % 4][(y / 2) % 4];
@@ -1171,5 +1173,9 @@ public final class VP8Frame {
                 byteRGBRaster.setDataElements(dstX, dstY, rgb);
             }
         }
+    }
+
+    private static int firstSample(final int start, final int subsampling) {
+        return start < 0 ? -start : (subsampling - start % subsampling) % subsampling;
     }
 }
