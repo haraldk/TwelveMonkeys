@@ -277,6 +277,50 @@ public class WebPImageReaderTest extends ImageReaderAbstractTest<WebPImageReader
     }
 
     @Test
+    public void testReadWithSubsampleParamPixelsAllData() throws IOException {
+        for (TestData data : getTestData()) {
+            assertSubsampledReadEquals(data, null, 2, 2, 0, 0);
+            assertSubsampledReadEquals(data, null, 3, 5, 0, 0);
+            // Larger than a macroblock
+            assertSubsampledReadEquals(data, null, 17, 19, 0, 0);
+
+            Dimension size = data.getDimension(0);
+            if (size.width >= 32 && size.height >= 24) {
+                assertSubsampledReadEquals(data, null, 3, 2, 1, 1);
+                assertSubsampledReadEquals(data, null, 1, 5, 0, 4);
+                assertSubsampledReadEquals(data, new Rectangle(3, 5, 21, 13), 2, 2, 0, 0);
+                assertSubsampledReadEquals(data, new Rectangle(9, 7, 22, 16), 3, 4, 2, 1);
+                // Lower right corner
+                assertSubsampledReadEquals(data, new Rectangle(size.width - 18, size.height - 11, 18, 11), 5, 3, 1, 0);
+            }
+        }
+    }
+
+    private void assertSubsampledReadEquals(TestData data, Rectangle region, int xSub, int ySub, int xOff, int yOff) throws IOException {
+        WebPImageReader reader = createReader();
+
+        try (ImageInputStream input = data.getInputStream()) {
+            reader.setInput(input);
+
+            ImageReadParam param = reader.getDefaultReadParam();
+            BufferedImage image = reader.read(0, param);
+
+            if (region != null) {
+                image = image.getSubimage(region.x, region.y, region.width, region.height);
+            }
+
+            param.setSourceRegion(region);
+            param.setSourceSubsampling(xSub, ySub, xOff, yOff);
+
+            String message = String.format("%s, region: %s, subsampling: %d/%d, offset: %d/%d", data, region, xSub, ySub, xOff, yOff);
+            assertSubsampledImageDataEquals(message, image, reader.read(0, param), param);
+        }
+        finally {
+            reader.dispose();
+        }
+    }
+
+    @Test
     void testSubsampleLargeVP8FromRepositorySample() throws IOException {
         WebPImageReader reader = createReader();
 
